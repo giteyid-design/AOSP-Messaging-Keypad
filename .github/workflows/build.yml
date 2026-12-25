@@ -1,0 +1,43 @@
+name: Build status (Android 11)
+on:
+  push:
+    paths:
+      - "aosp/**"
+      - "app/**"
+      - "gradle/**"
+      - "gradlew"
+      - "build.gradle"
+      - "settings.gradle"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect project readiness
+        run: |
+          set -euo pipefail
+          if [ ! -f aosp/AndroidManifest.xml ]; then
+            echo "::error::AOSP source has not been imported. Run 'Import AOSP Messaging source' first."
+            exit 1
+          fi
+          if [ ! -f gradlew ] || [ ! -f settings.gradle ]; then
+            echo "::error::Standalone Gradle conversion is not ready. AOSP Messaging requires framework dependencies. This workflow deliberately does not report a false APK success."
+            exit 1
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keypad-messaging-debug
+          path: "**/build/outputs/apk/debug/*.apk"
+          if-no-files-found: error
