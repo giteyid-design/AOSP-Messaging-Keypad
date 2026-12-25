@@ -24,6 +24,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.LayoutInflater;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
@@ -68,9 +69,25 @@ public class AttachmentPreview extends ScrollView implements OnAttachmentClickLi
     protected void onFinishInflate() {
         super.onFinishInflate();
         mCloseButton = (ImageButton) findViewById(R.id.close_button);
+        mCloseButton.setFocusable(true);
+        mCloseButton.setFocusableInTouchMode(true);
+        mCloseButton.setForeground(getResources().getDrawable(R.drawable.keypad_focus_outline));
+        mCloseButton.setOnKeyListener((v, code, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                    code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                View editor = getRootView().findViewById(R.id.compose_message_text);
+                return editor != null && editor.requestFocus();
+            }
+            return false;
+        });
         mCloseButton.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(final View view) {
+                if (view.hasFocus()) {
+                    View editor = getRootView().findViewById(R.id.compose_message_text);
+                    if (editor != null) editor.requestFocus();
+                }
                 mComposeMessageView.clearAttachments();
             }
         });
@@ -91,13 +108,27 @@ public class AttachmentPreview extends ScrollView implements OnAttachmentClickLi
                         final int childCount = getChildCount();
                         if (childCount > 0) {
                             final View lastChild = getChildAt(childCount - 1);
-                            scrollTo(getScrollX(), lastChild.getBottom() - getHeight());
+                            if (!mCloseButton.hasFocus()) {
+                                scrollTo(getScrollX(), lastChild.getBottom() - getHeight());
+                            }
                         }
                     }
                 });
             }
         });
         mPendingFirstUpdate = true;
+    }
+
+    // Scroll the remove button into view even when the media preview is taller
+    // than the available screen space on a small keypad device.
+    public boolean focusRemoveButton() {
+        if (mCloseButton == null || !isShown() || !mCloseButton.isShown()
+                || !mCloseButton.isEnabled()) return false;
+        if (!mCloseButton.requestFocus()) return false;
+        final Rect rect = new Rect();
+        mCloseButton.getDrawingRect(rect);
+        mCloseButton.requestRectangleOnScreen(rect, true);
+        return true;
     }
 
     public void setComposeMessageView(final ComposeMessageView composeMessageView) {
