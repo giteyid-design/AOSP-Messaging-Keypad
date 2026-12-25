@@ -17,6 +17,10 @@
 package com.android.messaging.datamodel;
 
 import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.media.AudioAttributes;
+import android.os.Build;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -408,6 +412,46 @@ public class BugleNotifications {
         }
     }
 
+    // Android 8+ requires channels. High importance enables the system heads-up
+    // banner while respecting the user's notification and lock-screen settings.
+    static final String CHANNEL_INCOMING = "incoming_messages";
+    static final String CHANNEL_SILENT = "silent_message_updates";
+    static final String CHANNEL_ERRORS = "message_delivery_errors";
+
+    static void ensureNotificationChannels(final Context context, final Uri ringtone,
+            final boolean vibrate) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        AudioAttributes audio = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+                .build();
+        if (manager.getNotificationChannel(CHANNEL_INCOMING) == null) {
+            NotificationChannel incoming = new NotificationChannel(CHANNEL_INCOMING,
+                    "Incoming messages", NotificationManager.IMPORTANCE_HIGH);
+            incoming.setDescription("New SMS and MMS messages, including pop-up banners");
+            incoming.setSound(ringtone, audio);
+            incoming.enableVibration(vibrate);
+            incoming.enableLights(true);
+            incoming.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+            manager.createNotificationChannel(incoming);
+        }
+        if (manager.getNotificationChannel(CHANNEL_SILENT) == null) {
+            NotificationChannel quiet = new NotificationChannel(CHANNEL_SILENT,
+                    "Silent message updates", NotificationManager.IMPORTANCE_LOW);
+            quiet.setSound(null, null);
+            quiet.enableVibration(false);
+            quiet.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+            manager.createNotificationChannel(quiet);
+        }
+        if (manager.getNotificationChannel(CHANNEL_ERRORS) == null) {
+            NotificationChannel errors = new NotificationChannel(CHANNEL_ERRORS,
+                    "Message delivery errors", NotificationManager.IMPORTANCE_DEFAULT);
+            errors.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+            manager.createNotificationChannel(errors);
+        }
+    }
+
     private static void processAndSend(final NotificationState state, final boolean silent,
             final boolean softSound) {
         final Context context = Factory.get().getApplicationContext();
@@ -440,7 +484,11 @@ public class BugleNotifications {
             notifBuilder.setDeleteIntent(clearIntent);
         }
 
-        updateBuilderAudioVibrate(state, notifBuilder, silent, ringtoneUri, conversationId);
+        final boolean alert = updateBuilderAudioVibrate(state, notifBuilder, silent, ringtoneUri,
+                conversationId);
+        ensureNotificationChannels(context, ringtoneUri, shouldVibrate(state));
+        notifBuilder.setChannelId(alert ? CHANNEL_INCOMING : CHANNEL_SILENT);
+        notifBuilder.setOnlyAlertOnce(!alert);
 
         // Set the content intent
         PendingIntent destinationIntent;
@@ -458,7 +506,7 @@ public class BugleNotifications {
         notifBuilder.setContentIntent(destinationIntent);
 
         // TODO: set based on contact coming from a favorite.
-        notifBuilder.setPriority(state.getPriority());
+        notifBuilder.setPriority(alert ? NotificationCompat.PRIORITY_HIGH : state.getPriority());
 
         // Save the state of the notification in-progress so when the avatar is loaded,
         // we can continue building the notification.
@@ -635,10 +683,11 @@ public class BugleNotifications {
         writeGroupChildIds(context, groupChildIds);
     }
 
-    private static void updateBuilderAudioVibrate(final NotificationState state,
+    private static boolean updateBuilderAudioVibrate(final NotificationState state,
             final NotificationCompat.Builder notifBuilder, final boolean silent,
             final Uri ringtoneUri, final String conversationId) {
         int defaults = Notification.DEFAULT_LIGHTS;
+        boolean alert = false;
         if (!silent) {
             final BuglePrefs prefs = Factory.get().getApplicationPrefs();
             final long latestNotificationTimestamp = prefs.getLong(
@@ -660,6 +709,7 @@ public class BugleNotifications {
                     if (lastTime == null
                             || SystemClock.elapsedRealtime() - lastTime > sTimeBetweenDingsMs) {
                         sLastMessageDingTime.put(conversationId, SystemClock.elapsedRealtime());
+                        alert = true;
                         notifBuilder.setSound(ringtoneUri);
                         if (shouldVibrate(state)) {
                             defaults |= Notification.DEFAULT_VIBRATE;
@@ -669,6 +719,7 @@ public class BugleNotifications {
             }
         }
         notifBuilder.setDefaults(defaults);
+        return alert;
     }
 
     // TODO: this doesn't seem to be defined in NotificationCompat yet. Temporarily
@@ -1202,7 +1253,10 @@ public class BugleNotifications {
         final PendingIntent destinationIntent = UIIntents.get()
                 .getPendingIntentForConversationActivity(context, conversationId, null /* draft */);
 
-        final NotificationCompat.Builder builder = new NotificationCompat.Builder(context);
+        ensureNotificationChannels(context,
+                android.provider.Settings.System.DEFAULT_NOTIFICATION_URI, true);
+        final NotificationCompat.Builder builder =
+                new NotificationCompat.Builder(context, CHANNEL_ERRORS);
         builder.setTicker(line1)
                 .setContentTitle(line1)
                 .setContentText(line2)
