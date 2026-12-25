@@ -73,6 +73,8 @@ public class ConversationListActivity extends AbstractConversationListActivity {
             return true;
         }
         getMenuInflater().inflate(R.menu.conversation_list_fragment_menu, menu);
+        menu.add(0, 0x534f4e49, 100, "Test front display")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         final MenuItem item = menu.findItem(R.id.action_debug_options);
         if (item != null) {
             final boolean enableDebugItems = DebugUtils.isDebugEnabled();
@@ -83,6 +85,22 @@ public class ConversationListActivity extends AbstractConversationListActivity {
 
     @Override
     public boolean onOptionsItemSelected(final MenuItem menuItem) {
+        if (menuItem.getItemId() == 0x534f4e49) {
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle("Front display test")
+                    .setMessage("Close the flip after pressing OK. The test will run in 5 seconds.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("OK", (dialog, which) -> {
+                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                            final String result = com.android.messaging.datamodel.BugleNotifications
+                                    .testSonimCoverDisplay(getApplicationContext());
+                            android.util.Log.i("SonimCoverDisplay", result);
+                            getPreferences(MODE_PRIVATE).edit().putString("cover_test_result", result).apply();
+                            if (!isFinishing() && !isDestroyed()) showCoverTestResult(result);
+                        }, 5000);
+                    }).show();
+            return true;
+        }
         switch(menuItem.getItemId()) {
             case R.id.action_start_new_conversation:
                 onActionBarStartNewConversation();
@@ -101,6 +119,14 @@ public class ConversationListActivity extends AbstractConversationListActivity {
                 return true;
         }
         return super.onOptionsItemSelected(menuItem);
+    }
+
+    private void showCoverTestResult(final String result) {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Front display diagnostic result")
+                .setMessage(result)
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     @Override
