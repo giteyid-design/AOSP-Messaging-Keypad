@@ -45,6 +45,24 @@ jobs:
                       s = re.sub(r'(package\s+[\w.]+\s*;)', r'\1\nimport com.android.messaging.R;', s, count=1)
                   p.write_text(s)
           PY
+          # Discover exact source roots rather than assuming the platform module layout.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          roots = set()
+          for name in ('FrameSequence.java', 'FrameSequenceDrawable.java', 'PhotoViewActivity.java'):
+              matches = sorted(Path('port/vendor').rglob(name))
+              print(name, matches)
+              if not matches:
+                  raise SystemExit('Missing upstream file: ' + name)
+              p = matches[0]
+              package = re.search(r'^package\s+([\w.]+);', p.read_text(), re.M).group(1)
+              root = p.parent
+              for _ in package.split('.'):
+                  root = root.parent
+              roots.add(str(root.relative_to('port')))
+          Path('port/discovered-roots.gradle').write_text('android.sourceSets.main.java.srcDirs += ' + repr(sorted(roots)) + '\n')
+          PY
       - name: Compile
         working-directory: port
         run: gradle --no-daemon assembleDebug --stacktrace
