@@ -314,6 +314,9 @@ public class ComposeMessageView extends LinearLayout
         mComposeEditText.setOnKeyListener((v, code, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
             if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                if (mAttachmentPreview != null && mAttachmentPreview.focusRemoveButton()) {
+                    return true;
+                }
                 final androidx.recyclerview.widget.RecyclerView messages =
                         getRootView().findViewById(android.R.id.list);
                 if (messages != null) {
@@ -339,12 +342,18 @@ public class ComposeMessageView extends LinearLayout
         });
         mSendButton.setOnKeyListener((v, code, event) -> {
             if (event.getAction() == KeyEvent.ACTION_DOWN &&
+                    code == KeyEvent.KEYCODE_DPAD_UP && mAttachmentPreview != null &&
+                    mAttachmentPreview.focusRemoveButton()) return true;
+            if (event.getAction() == KeyEvent.ACTION_DOWN &&
                     (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_UP)) {
                 return mComposeEditText.requestFocus();
             }
             return false;
         });
         mAttachMediaButton.setOnKeyListener((v, code, event) -> {
+            if (event.getAction() == KeyEvent.ACTION_DOWN &&
+                    code == KeyEvent.KEYCODE_DPAD_UP && mAttachmentPreview != null &&
+                    mAttachmentPreview.focusRemoveButton()) return true;
             if (event.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
                 return mComposeEditText.requestFocus();
             }
