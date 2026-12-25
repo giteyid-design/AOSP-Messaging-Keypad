@@ -26,6 +26,10 @@ import android.net.Uri;
 import android.os.Bundle;
 import androidx.annotation.NonNull;
 import android.view.View;
+import android.view.ActionMode;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.widget.PopupMenu;
 
 import com.android.messaging.R;
 import com.android.messaging.datamodel.action.DeleteConversationAction;
@@ -268,6 +272,12 @@ public abstract class AbstractConversationListActivity  extends BugleActionBarAc
                                     final ConversationListItemData conversationListItemData,
                                     final boolean isLongClick,
                                     final ConversationListItemView conversationView) {
+        // Long-press an already selected conversation to reopen its keypad actions.
+        if (isLongClick && isInConversationListSelectMode() &&
+                isConversationSelected(conversationListItemData.getConversationId())) {
+            showKeypadConversationActions(conversationView);
+            return;
+        }
         if (isLongClick && !isInConversationListSelectMode()) {
             startMultiSelectActionMode();
         }
@@ -277,6 +287,9 @@ public abstract class AbstractConversationListActivity  extends BugleActionBarAc
                     (MultiSelectActionModeCallback) getActionModeCallback();
             multiSelectActionMode.toggleSelect(listData, conversationListItemData);
             mConversationListFragment.updateUi();
+            if (isLongClick && isInConversationListSelectMode()) {
+                showKeypadConversationActions(conversationView);
+            }
         } else {
             final String conversationId = conversationListItemData.getConversationId();
             Bundle sceneTransitionAnimationOptions = null;
@@ -294,6 +307,47 @@ public abstract class AbstractConversationListActivity  extends BugleActionBarAc
         UIIntents.get().launchCreateNewConversationActivity(this, null);
     }
 
+
+    private void showKeypadConversationActions(final View anchor) {
+        final ActionMode mode = getActionMode();
+        if (mode == null || !(getActionModeCallback() instanceof MultiSelectActionModeCallback)) {
+            return;
+        }
+        final MultiSelectActionModeCallback callback =
+                (MultiSelectActionModeCallback) getActionModeCallback();
+        final Menu menu = new PopupMenu(this, anchor).getMenu();
+        callback.onCreateActionMode(mode, menu);
+        final ArrayList<MenuItem> actions = new ArrayList<>();
+        final ArrayList<CharSequence> labels = new ArrayList<>();
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            if (item.isVisible() && item.isEnabled()) {
+                actions.add(item);
+                labels.add(item.getTitle());
+            }
+        }
+        labels.add("Select more conversations");
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Conversation actions")
+                .setItems(labels.toArray(new CharSequence[0]), (d, which) -> {
+                    if (getActionMode() != mode) return;
+                    if (which < actions.size()) {
+                        callback.onActionItemClicked(mode, actions.get(which));
+                    } else {
+                        anchor.requestFocus();
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, (d, which) -> {
+                    if (getActionMode() == mode) exitMultiSelectState();
+                }).create();
+        dialog.setOnCancelListener(d -> {
+            if (getActionMode() == mode) exitMultiSelectState();
+        });
+        dialog.show();
+        dialog.getListView().setFocusableInTouchMode(true);
+        dialog.getListView().requestFocus();
+        dialog.getListView().setSelection(0);
+    }
 
     @Override
     public boolean isConversationSelected(final String conversationId) {
