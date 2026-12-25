@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="action_bar_height">32dp</dimen>
+    <dimen name="action_bar_elevation">0dp</dimen>
+    <dimen name="action_bar_text_size">16sp</dimen>
+    <dimen name="conversation_message_text_size">14sp</dimen>
+    <dimen name="conversation_status_text_size">10sp</dimen>
+    <dimen name="conversation_list_item_view_padding">4dp</dimen>
+    <dimen name="conversation_list_first_item_extra_padding">0dp</dimen>
+    <dimen name="conversation_list_contact_icon_size">32dp</dimen>
+    <dimen name="conversation_message_contact_icon_size">24dp</dimen>
+    <dimen name="message_text_bottom_padding">5dp</dimen>
+    <dimen name="message_text_top_padding">5dp</dimen>
+    <dimen name="message_text_left_right_padding">6dp</dimen>
+    <dimen name="message_padding_default">6dp</dimen>
+    <dimen name="compose_message_fields_horizontal_margin">4dp</dimen>
+    <dimen name="compose_message_font_size">14sp</dimen>
+    <dimen name="compose_message_contacts_height">32dp</dimen>
+    <dimen name="contact_list_icon_size">28dp</dimen>
+    <dimen name="contact_list_text_size">14sp</dimen>
+    <dimen name="recipient_edit_text_size">14sp</dimen>
+    <dimen name="fab_size">36dp</dimen>
+    <dimen name="fab_bottom_margin">4dp</dimen>
+    <dimen name="fab_left_right_margin">4dp</dimen>
+    <dimen name="settings_list_item_height">40dp</dimen>
+    <dimen name="video_message_min_size">120dp</dimen>
+    <dimen name="multiple_attachment_preview_width">200dp</dimen>
+    <dimen name="gallery_image_cell_size">76dp</dimen>
+    <dimen name="mediapicker_default_chooser_height">130dp</dimen>
+    <dimen name="list_empty_text_left_right_margin">12dp</dimen>
+</resources>
