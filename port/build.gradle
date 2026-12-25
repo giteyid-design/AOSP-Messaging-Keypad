@@ -12,7 +12,7 @@ android {
     sourceSets {
         main {
             manifest.srcFile '../aosp/AndroidManifest.xml'
-            java.srcDirs = ['../aosp/src', 'vendor/chips/src', 'vendor/photoviewer/src', 'vendor/vcard/java']
+            java.srcDirs = ['../aosp/src', 'vendor/chips/src', 'vendor/photoviewer/src', 'vendor/vcard/java', 'vendor/frameworks-ex/common/java', 'vendor/frameworks-ex/framesequence/java', 'vendor/photoviewer/src-appcompat', 'vendor/photoviewer/src-compat']
             res.srcDirs = ['vendor/chips/res', 'vendor/photoviewer/res', 'compat-res']
             assets.srcDirs = ['../aosp/assets']
         }
@@ -25,6 +25,7 @@ android {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
     }
+    tasks.withType(JavaCompile).configureEach { options.compilerArgs += ['-Xmaxerrs', '500'] }
     lint { abortOnError false }
 }
 dependencies {
