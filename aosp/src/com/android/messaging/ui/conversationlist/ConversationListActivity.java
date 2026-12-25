@@ -35,6 +35,38 @@ public class ConversationListActivity extends AbstractConversationListActivity {
         setContentView(R.layout.conversation_list_activity);
         Trace.endSection();
         invalidateActionBar();
+        handleCoverTestIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(final android.content.Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleCoverTestIntent(intent);
+    }
+
+    private void handleCoverTestIntent(final android.content.Intent intent) {
+        if (intent != null && intent.getBooleanExtra("sonim_cover_test", false)) {
+            intent.removeExtra("sonim_cover_test");
+            startCoverTest();
+        }
+    }
+
+    private void startCoverTest() {
+        android.util.Log.i("SonimCoverDisplay", "Manual test requested");
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Front display test")
+                .setMessage("Close the flip after pressing OK. The test will run in 5 seconds.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("OK", (dialog, which) -> {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                        final String result = com.android.messaging.datamodel.BugleNotifications
+                                .testSonimCoverDisplay(getApplicationContext());
+                        android.util.Log.i("SonimCoverDisplay", result);
+                        getPreferences(MODE_PRIVATE).edit().putString("cover_test_result", result).apply();
+                        if (!isFinishing() && !isDestroyed()) showCoverTestResult(result);
+                    }, 5000);
+                }).show();
     }
 
     @Override
@@ -86,19 +118,7 @@ public class ConversationListActivity extends AbstractConversationListActivity {
     @Override
     public boolean onOptionsItemSelected(final MenuItem menuItem) {
         if (menuItem.getItemId() == 0x534f4e49) {
-            new android.app.AlertDialog.Builder(this)
-                    .setTitle("Front display test")
-                    .setMessage("Close the flip after pressing OK. The test will run in 5 seconds.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("OK", (dialog, which) -> {
-                        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-                            final String result = com.android.messaging.datamodel.BugleNotifications
-                                    .testSonimCoverDisplay(getApplicationContext());
-                            android.util.Log.i("SonimCoverDisplay", result);
-                            getPreferences(MODE_PRIVATE).edit().putString("cover_test_result", result).apply();
-                            if (!isFinishing() && !isDestroyed()) showCoverTestResult(result);
-                        }, 5000);
-                    }).show();
+            startCoverTest();
             return true;
         }
         switch(menuItem.getItemId()) {
