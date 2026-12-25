@@ -28,6 +28,7 @@ import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.KeyEvent;
 import android.view.View.OnClickListener;
 import android.view.View.OnLayoutChangeListener;
 import android.view.View.OnLongClickListener;
@@ -610,6 +611,18 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
     @Override
     public boolean onLongClick(final View v) {
         return processClick(v, true);
+    }
+
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            final View newMessage = getRootView().findViewById(R.id.start_new_conversation_button);
+            if (newMessage != null && newMessage.isShown() && newMessage.isEnabled()
+                    && newMessage.requestFocus()) {
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     private boolean processClick(final View v, final boolean isLongClick) {
