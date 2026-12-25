@@ -7,7 +7,7 @@ on:
       - "aosp/**"
       - ".github/workflows/build.yml"
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -72,3 +72,13 @@ jobs:
           name: keypad-messaging-debug
           path: port/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Publish direct APK download
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          apk="$(find port/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          cp "$apk" AOSP-Messaging-Keypad.apk
+          tag="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" AOSP-Messaging-Keypad.apk --target "$GITHUB_SHA" --title "Keypad Messaging build ${GITHUB_RUN_NUMBER}" --notes "Experimental Android 11 keypad build. Device testing pending." --latest
