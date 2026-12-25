@@ -32,6 +32,19 @@ jobs:
           git clone --depth 1 --branch android-11.0.0_r1 https://android.googlesource.com/platform/frameworks/opt/chips port/vendor/chips
           git clone --depth 1 --branch android-11.0.0_r1 https://android.googlesource.com/platform/frameworks/opt/photoviewer port/vendor/photoviewer
           git clone --depth 1 --branch android-11.0.0_r1 https://android.googlesource.com/platform/frameworks/opt/vcard port/vendor/vcard
+          git clone --depth 1 --branch android-11.0.0_r1 https://android.googlesource.com/platform/frameworks/ex port/vendor/frameworks-ex
+          # All resources are merged into the application namespace in this port.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for library in ('chips', 'photoviewer'):
+              for p in (Path('port/vendor') / library).rglob('*.java'):
+                  s = p.read_text()
+                  s = re.sub(r'\bcom\.android\.ex\.(chips|photo)\.R\b', 'com.android.messaging.R', s)
+                  if re.search(r'\bR\.', s) and not re.search(r'import\s+[\w.]+\.R\s*;', s):
+                      s = re.sub(r'(package\s+[\w.]+\s*;)', r'\1\nimport com.android.messaging.R;', s, count=1)
+                  p.write_text(s)
+          PY
       - name: Compile
         working-directory: port
         run: gradle --no-daemon assembleDebug --stacktrace
