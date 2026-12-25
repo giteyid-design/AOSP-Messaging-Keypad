@@ -208,6 +208,12 @@ class CameraMediaChooser extends MediaChooser implements
             }
         });
 
+        for (ImageButton button : new ImageButton[] {mFullScreenButton, mSwapCameraButton,
+                mSwapModeButton, mCaptureButton, mCancelVideoButton}) {
+            button.setFocusable(true);
+            button.setFocusableInTouchMode(true);
+            button.setForeground(getContext().getResources().getDrawable(R.drawable.keypad_focus_outline));
+        }
         mVideoCounter = (Chronometer) view.findViewById(R.id.camera_video_counter);
 
         CameraManager.get().setRenderOverlay((RenderOverlay) view.findViewById(R.id.focus_visual));
