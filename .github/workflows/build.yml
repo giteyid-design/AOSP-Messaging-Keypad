@@ -19,6 +19,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      - uses: android-actions/setup-android@v3
       - name: Prepare Android SDK
         run: sdkmanager "platforms;android-30" "build-tools;34.0.0"
       - name: Fetch upstream library sources
