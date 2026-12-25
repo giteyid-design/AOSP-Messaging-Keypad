@@ -1231,8 +1231,10 @@ public abstract class MessageNotificationState extends NotificationState {
                     LogUtil.d(TAG, "Found " + failedMessages.size() + " failed messages");
                 }
                 if (failedMessages.size() > 0) {
+                    BugleNotifications.ensureNotificationChannels(context,
+                            android.provider.Settings.System.DEFAULT_NOTIFICATION_URI, true);
                     final NotificationCompat.Builder builder =
-                            new NotificationCompat.Builder(context);
+                            new NotificationCompat.Builder(context, BugleNotifications.CHANNEL_ERRORS);
 
                     CharSequence line1;
                     CharSequence line2;
