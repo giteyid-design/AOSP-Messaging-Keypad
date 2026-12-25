@@ -26,6 +26,7 @@ import android.media.MediaRecorder;
 import android.net.Uri;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -121,6 +122,26 @@ public class AudioRecordView extends FrameLayout implements
         mHintTextView = (TextView) findViewById(R.id.hint_text);
         mTimerTextView = (PausableChronometer) findViewById(R.id.timer_text);
         mSoundLevels.setLevelSource(mMediaRecorder.getLevelSource());
+        mRecordButton.setFocusable(true);
+        mRecordButton.setFocusableInTouchMode(true);
+        mRecordButton.setForeground(getResources().getDrawable(R.drawable.keypad_focus_outline));
+        mHintTextView.setText("Press OK to record");
+        mRecordButton.setOnKeyListener((v, code, event) -> {
+            if (code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER &&
+                    code != KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                // Keep focus on Stop while a recording is active.
+                if (mCurrentMode != MODE_IDLE && (code == KeyEvent.KEYCODE_DPAD_UP ||
+                        code == KeyEvent.KEYCODE_DPAD_DOWN || code == KeyEvent.KEYCODE_DPAD_LEFT ||
+                        code == KeyEvent.KEYCODE_DPAD_RIGHT)) return true;
+                return false;
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                if (mCurrentMode == MODE_IDLE) onRecordButtonTouchDown();
+                else if (mCurrentMode == MODE_STARTING || mCurrentMode == MODE_RECORDING)
+                    onRecordButtonTouchUp();
+            }
+            return true;
+        });
         mRecordButton.setOnTouchListener(new OnTouchListener() {
             @Override
             public boolean onTouch(final View v, final MotionEvent event) {
@@ -234,6 +255,8 @@ public class AudioRecordView extends FrameLayout implements
             foregroundDrawable.setColorFilter(mThemeColor, PorterDuff.Mode.SRC_ATOP);
             backgroundDrawable.setColor(Color.WHITE);
         }
+        mRecordButton.setContentDescription(mCurrentMode == MODE_IDLE ?
+                "Press OK to record" : "Press OK to stop recording");
         mRecordButtonVisual.setImageDrawable(foregroundDrawable);
         mRecordButtonVisual.setBackground(backgroundDrawable);
     }
