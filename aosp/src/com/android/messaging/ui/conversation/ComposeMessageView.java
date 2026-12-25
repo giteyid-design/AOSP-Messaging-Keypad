@@ -309,6 +309,40 @@ public class ComposeMessageView extends LinearLayout
             }
         });
 
+        // Physical keypad: Down moves to Send without submitting the draft.
+        // Left/right at the text boundaries also allow leaving the editor.
+        mComposeEditText.setOnKeyListener((v, code, event) -> {
+            if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            final int start = mComposeEditText.getSelectionStart();
+            final int end = mComposeEditText.getSelectionEnd();
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN ||
+                    (code == KeyEvent.KEYCODE_DPAD_RIGHT && start == end &&
+                            end == mComposeEditText.length())) {
+                if (mSendButton.isShown() && mSendButton.isEnabled()) {
+                    return mSendButton.requestFocus();
+                }
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT && start == 0 && end == 0) {
+                return mAttachMediaButton.requestFocus();
+            }
+            return false;
+        });
+        mSendButton.setOnKeyListener((v, code, event) -> {
+            if (event.getAction() == KeyEvent.ACTION_DOWN &&
+                    (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_UP)) {
+                return mComposeEditText.requestFocus();
+            }
+            return false;
+        });
+        mAttachMediaButton.setOnKeyListener((v, code, event) -> {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                return mComposeEditText.requestFocus();
+            }
+            return false;
+        });
+        mSendButton.setFocusableInTouchMode(true);
+        mAttachMediaButton.setFocusableInTouchMode(true);
+
         mAttachmentPreview = (AttachmentPreview) findViewById(R.id.attachment_draft_view);
         mAttachmentPreview.setComposeMessageView(this);
 
