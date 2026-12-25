@@ -1025,9 +1025,45 @@ public class BugleNotifications {
         notification.defaults |= Notification.DEFAULT_LIGHTS;
 
         notificationManager.notify(notificationTag, type, notification);
+        // Sonim's cover screen is driven by its vendor service, not DisplayManager.
+        if (type == PendingIntentConstants.SMS_NOTIFICATION_ID && !isBundledNotification
+                && Build.VERSION.SDK_INT >= 26
+                && CHANNEL_INCOMING.equals(notification.getChannelId())) {
+            notifySonimCoverDisplay(Factory.get().getApplicationContext());
+        }
+
 
         LogUtil.i(TAG, "Notifying for conversation " + conversationId + "; "
                 + "tag = " + notificationTag + ", type = " + type);
+    }
+
+    private static void notifySonimCoverDisplay(final Context context) {
+        final String tag = "SonimCoverDisplay";
+        try {
+            if (Build.VERSION.SDK_INT < 26) return;
+            final NotificationManager manager = context.getSystemService(NotificationManager.class);
+            if (manager == null || !manager.areNotificationsEnabled()) return;
+            final NotificationChannel channel = manager.getNotificationChannel(CHANNEL_INCOMING);
+            if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return;
+            final Object display = context.getSystemService("extdisplay");
+            if (display == null) {
+                android.util.Log.i(tag, "Vendor external display service unavailable");
+                return;
+            }
+            // Match the stock application's category and String-valued Bundle fields.
+            // Use a generic alert rather than exposing private message content on the cover.
+            final Bundle payload = new Bundle();
+            payload.putString("title", "New message");
+            payload.putString("number", "");
+            payload.putString("name", "Messaging");
+            payload.putString("type", "notification");
+            payload.putString("content", "New message");
+            display.getClass().getMethod("notifyClient", int.class, Bundle.class)
+                    .invoke(display, 2, payload);
+            android.util.Log.i(tag, "External display notifyClient returned successfully");
+        } catch (final Exception | LinkageError e) {
+            android.util.Log.w(tag, "External display integration unavailable", e);
+        }
     }
 
     // This is the message string used in each line of an inboxStyle notification.
