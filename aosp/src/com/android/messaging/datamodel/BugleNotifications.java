@@ -178,6 +178,8 @@ public class BugleNotifications {
     Assert.isNotMainThread();
         checkInitialized();
 
+        android.util.Log.i("SonimCoverDisplay", "Notification update: silent=" + silent
+                + " coverage=" + coverage + " enabled=" + shouldNotify());
         if (!shouldNotify()) {
             if (LogUtil.isLoggable(TAG, LogUtil.VERBOSE)) {
                 LogUtil.v(TAG, "Notifications disabled");
@@ -642,6 +644,7 @@ public class BugleNotifications {
     private static void createMessageNotification(final boolean silent,
             final String conversationId) {
         final NotificationState state = MessageNotificationState.getNotificationState();
+        android.util.Log.i("SonimCoverDisplay", "Message notification state present=" + (state != null));
         final boolean softSound = DataModel.get().isNewMessageObservable(conversationId);
         if (state == null) {
             cancel(PendingIntentConstants.SMS_NOTIFICATION_ID);
@@ -1026,6 +1029,8 @@ public class BugleNotifications {
 
         notificationManager.notify(notificationTag, type, notification);
         // Sonim's cover screen is driven by its vendor service, not DisplayManager.
+        android.util.Log.i("SonimCoverDisplay", "Posted notification type=" + type
+                + " bundled=" + isBundledNotification + " channel=" + notification.getChannelId());
         if (type == PendingIntentConstants.SMS_NOTIFICATION_ID && !isBundledNotification
                 && Build.VERSION.SDK_INT >= 26
                 && CHANNEL_INCOMING.equals(notification.getChannelId())) {
@@ -1039,17 +1044,25 @@ public class BugleNotifications {
 
     private static void notifySonimCoverDisplay(final Context context) {
         final String tag = "SonimCoverDisplay";
+        android.util.Log.i(tag, "Entering vendor notification integration");
         try {
             if (Build.VERSION.SDK_INT < 26) return;
             final NotificationManager manager = context.getSystemService(NotificationManager.class);
-            if (manager == null || !manager.areNotificationsEnabled()) return;
+            if (manager == null || !manager.areNotificationsEnabled()) {
+                android.util.Log.i(tag, "Android notifications disabled or manager missing");
+                return;
+            }
             final NotificationChannel channel = manager.getNotificationChannel(CHANNEL_INCOMING);
-            if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return;
+            if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
+                android.util.Log.i(tag, "Incoming channel disabled or missing");
+                return;
+            }
             final Object display = context.getSystemService("extdisplay");
             if (display == null) {
                 android.util.Log.i(tag, "Vendor external display service unavailable");
                 return;
             }
+            android.util.Log.i(tag, "Vendor service found: " + display.getClass().getName());
             // Match the stock application's category and String-valued Bundle fields.
             // Use a generic alert rather than exposing private message content on the cover.
             final Bundle payload = new Bundle();
