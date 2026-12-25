@@ -72,6 +72,9 @@ public class GalleryGridView extends MediaPickerGridView implements
     public GalleryGridView(final Context context, final AttributeSet attrs) {
         super(context, attrs);
         mSelectedImages = new ArrayMap<Uri, MessagePartData>();
+        setFocusable(true);
+        setFocusableInTouchMode(true);
+        setOnItemClickListener((parent, view, position, id) -> view.performClick());
     }
 
     public void setHostInterface(final GalleryGridViewListener hostInterface) {
