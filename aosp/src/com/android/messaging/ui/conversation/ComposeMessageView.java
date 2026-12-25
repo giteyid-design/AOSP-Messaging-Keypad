@@ -313,6 +313,16 @@ public class ComposeMessageView extends LinearLayout
         // Left/right at the text boundaries also allow leaving the editor.
         mComposeEditText.setOnKeyListener((v, code, event) -> {
             if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                final androidx.recyclerview.widget.RecyclerView messages =
+                        getRootView().findViewById(android.R.id.list);
+                if (messages != null) {
+                    for (int i = messages.getChildCount() - 1; i >= 0; i--) {
+                        View row = messages.getChildAt(i);
+                        if (row instanceof ConversationMessageView && row.requestFocus()) return true;
+                    }
+                }
+            }
             final int start = mComposeEditText.getSelectionStart();
             final int end = mComposeEditText.getSelectionEnd();
             if (code == KeyEvent.KEYCODE_DPAD_DOWN ||
