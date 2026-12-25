@@ -28,6 +28,7 @@ import androidx.core.view.ViewGroupCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import android.view.LayoutInflater;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
@@ -231,6 +232,15 @@ public class ConversationListFragment extends Fragment implements ConversationLi
                 }
             });
         }
+        mRecyclerView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        mStartNewConversationButton.setFocusable(true);
+        mStartNewConversationButton.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() == KeyEvent.ACTION_DOWN &&
+                    (keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_DPAD_LEFT)) {
+                return focusConversationRow();
+            }
+            return false;
+        });
         ViewCompat.setTransitionName(mStartNewConversationButton, BugleAnimationTags.TAG_FABICON);
 
         // The root view has a non-null background, which by default is deemed by the framework
@@ -287,9 +297,23 @@ public class ConversationListFragment extends Fragment implements ConversationLi
         mListBinding.ensureBound(data);
         final Cursor oldCursor = mAdapter.swapCursor(cursor);
         updateEmptyListUi(cursor == null || cursor.getCount() == 0);
+        mRecyclerView.post(() -> {
+            if (!isAdded() || getView() == null || getView().hasFocus()) return;
+            if (!focusConversationRow() && mStartNewConversationButton.isShown()) {
+                mStartNewConversationButton.requestFocus();
+            }
+        });
         if (mListState != null && cursor != null && oldCursor == null) {
             mRecyclerView.getLayoutManager().onRestoreInstanceState(mListState);
         }
+    }
+
+    private boolean focusConversationRow() {
+        if (mRecyclerView == null) return false;
+        for (int i = 0; i < mRecyclerView.getChildCount(); i++) {
+            if (mRecyclerView.getChildAt(i).requestFocus()) return true;
+        }
+        return false;
     }
 
     @Override
