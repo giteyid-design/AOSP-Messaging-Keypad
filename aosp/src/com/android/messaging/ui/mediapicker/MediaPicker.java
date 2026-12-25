@@ -27,6 +27,7 @@ import androidx.viewpager.widget.PagerAdapter;
 import androidx.viewpager.widget.ViewPager;
 import androidx.appcompat.app.ActionBar;
 import android.view.LayoutInflater;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuInflater;
 import android.view.MenuItem;
@@ -234,6 +235,27 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
             if (tabButton != null) {
                 tabButton.setVisibility(enabled ? View.VISIBLE : View.GONE);
                 mTabStrip.addView(tabButton);
+                tabButton.setFocusable(true);
+                tabButton.setFocusableInTouchMode(true);
+                tabButton.setForeground(getResources().getDrawable(R.drawable.keypad_focus_outline));
+                tabButton.setOnKeyListener((v, code, event) -> {
+                    if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                    if (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        int direction = code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
+                        for (int i = mTabStrip.indexOfChild(v) + direction;
+                                i >= 0 && i < mTabStrip.getChildCount(); i += direction) {
+                            View next = mTabStrip.getChildAt(i);
+                            if (next.isShown() && next.requestFocus()) return true;
+                        }
+                        return true;
+                    }
+                    if (code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        selectChooser(chooser);
+                        mViewPager.post(() -> focusChooserContent());
+                        return true;
+                    }
+                    return false;
+                });
             }
         }
 
@@ -270,7 +292,35 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
                 getActivity());
         mMediaPickerPanel.setFullScreenOnly(isTouchExplorationEnabled);
         mMediaPickerPanel.setExpanded(mOpen, true, mEnabledChoosers.indexOf(mSelectedChooser));
+        if (mOpen) focusTabsAfterLayout();
         return mMediaPickerPanel;
+    }
+
+    private void focusTabsAfterLayout() {
+        if (mTabStrip == null) return;
+        mTabStrip.postDelayed(() -> {
+            if (!mOpen || mSelectedChooser == null || mTabStrip == null) return;
+            ImageButton tab = mSelectedChooser.getTabButton();
+            if (tab != null && tab.isShown()) tab.requestFocus();
+        }, 350);
+    }
+
+    private void focusChooserContent() {
+        if (mViewPager == null) return;
+        int[] targets = { R.id.record_button, R.id.gallery_grid_view,
+                R.id.camera_capture_button, R.id.camera_swap_mode_button };
+        for (int id : targets) {
+            View target = mViewPager.findViewById(id);
+            if (target != null && target.isShown() && target.isEnabled()) {
+                // The pager may retain adjacent pages; only focus the current page.
+                View page = target;
+                while (page.getParent() instanceof View && page.getParent() != mViewPager) {
+                    page = (View) page.getParent();
+                }
+                if (Math.abs(page.getLeft() - mViewPager.getScrollX()) > 2) continue;
+                if (target.requestFocus()) return;
+            }
+        }
     }
 
     @Override
@@ -400,6 +450,7 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
             mMediaPickerPanel.setFullScreenOnly(isTouchExplorationEnabled);
             mMediaPickerPanel.setExpanded(true, animate,
                     mEnabledChoosers.indexOf(mSelectedChooser));
+            focusTabsAfterLayout();
         }
     }
 
