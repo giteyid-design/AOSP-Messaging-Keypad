@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "port/**"
+      - "aosp/**"
       - ".github/workflows/build.yml"
 permissions:
   contents: read
