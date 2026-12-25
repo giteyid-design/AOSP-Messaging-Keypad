@@ -13,7 +13,7 @@ android {
         main {
             manifest.srcFile '../aosp/AndroidManifest.xml'
             java.srcDirs = ['../aosp/src', 'vendor/chips/src', 'vendor/photoviewer/src', 'vendor/vcard/java']
-            res.srcDirs = ['vendor/chips/res', 'vendor/photoviewer/res']
+            res.srcDirs = ['vendor/chips/res', 'vendor/photoviewer/res', 'compat-res']
             assets.srcDirs = ['../aosp/assets']
         }
     }
