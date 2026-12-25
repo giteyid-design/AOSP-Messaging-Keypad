@@ -13,10 +13,13 @@ android {
         main {
             manifest.srcFile '../aosp/AndroidManifest.xml'
             java.srcDirs = ['../aosp/src', 'vendor/chips/src', 'vendor/photoviewer/src', 'vendor/vcard/java']
-            res.srcDirs = ['../aosp/res', 'vendor/chips/res', 'vendor/photoviewer/res']
+            res.srcDirs = ['vendor/chips/res', 'vendor/photoviewer/res']
             assets.srcDirs = ['../aosp/assets']
         }
     }
+    // App resources override the upstream library defaults, as in the AOSP build.
+    sourceSets.debug.res.srcDirs = ['../aosp/res']
+    sourceSets.release.res.srcDirs = ['../aosp/res']
     buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
