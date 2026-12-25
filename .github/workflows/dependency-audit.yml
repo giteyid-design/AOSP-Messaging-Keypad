@@ -1,0 +1,25 @@
+name: Standalone dependency audit
+on:
+  push:
+    paths:
+      - ".github/workflows/dependency-audit.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inventory platform dependencies
+        run: |
+          mkdir -p audit
+          cp aosp/Android.mk audit/
+          grep -RhE '^import (com\.android\.|androidx\.|com\.google\.)' aosp/src | sort -u > audit/imports.txt
+          grep -RnE 'System\.loadLibrary| native ' aosp/src > audit/native.txt || true
+          grep -RnE 'getIdentifier\(|com\.android\.internal' aosp/src > audit/platform.txt || true
+          find aosp -name Android.mk -o -name Android.bp > audit/modules.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit
+          path: audit/
