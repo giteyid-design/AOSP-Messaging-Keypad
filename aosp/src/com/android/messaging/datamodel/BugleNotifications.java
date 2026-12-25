@@ -1043,28 +1043,22 @@ public class BugleNotifications {
     }
 
     private static void notifySonimCoverDisplay(final Context context) {
+        android.util.Log.i("SonimCoverDisplay", testSonimCoverDisplay(context));
+    }
+
+    // Also callable from the diagnostic menu, independently of the SMS action queue.
+    public static String testSonimCoverDisplay(final Context context) {
         final String tag = "SonimCoverDisplay";
         android.util.Log.i(tag, "Entering vendor notification integration");
         try {
-            if (Build.VERSION.SDK_INT < 26) return;
+            if (Build.VERSION.SDK_INT < 26) return "Unsupported Android version";
             final NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (manager == null || !manager.areNotificationsEnabled()) {
-                android.util.Log.i(tag, "Android notifications disabled or manager missing");
-                return;
-            }
-            final NotificationChannel channel = manager.getNotificationChannel(CHANNEL_INCOMING);
-            if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) {
-                android.util.Log.i(tag, "Incoming channel disabled or missing");
-                return;
+                return "Android notifications disabled or manager missing";
             }
             final Object display = context.getSystemService("extdisplay");
-            if (display == null) {
-                android.util.Log.i(tag, "Vendor external display service unavailable");
-                return;
-            }
+            if (display == null) return "Vendor external display service unavailable";
             android.util.Log.i(tag, "Vendor service found: " + display.getClass().getName());
-            // Match the stock application's category and String-valued Bundle fields.
-            // Use a generic alert rather than exposing private message content on the cover.
             final Bundle payload = new Bundle();
             payload.putString("title", "New message");
             payload.putString("number", "");
@@ -1073,9 +1067,14 @@ public class BugleNotifications {
             payload.putString("content", "New message");
             display.getClass().getMethod("notifyClient", int.class, Bundle.class)
                     .invoke(display, 2, payload);
-            android.util.Log.i(tag, "External display notifyClient returned successfully");
+            return "notifyClient returned successfully (physical display not confirmed)";
         } catch (final Exception | LinkageError e) {
             android.util.Log.w(tag, "External display integration unavailable", e);
+            Throwable cause = e;
+            if (e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null) {
+                cause = e.getCause();
+            }
+            return cause.getClass().getName() + ": " + cause.getMessage();
         }
     }
 
