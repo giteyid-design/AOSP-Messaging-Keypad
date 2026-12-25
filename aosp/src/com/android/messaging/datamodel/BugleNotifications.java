@@ -1034,7 +1034,7 @@ public class BugleNotifications {
         if (type == PendingIntentConstants.SMS_NOTIFICATION_ID && !isBundledNotification
                 && Build.VERSION.SDK_INT >= 26
                 && CHANNEL_INCOMING.equals(notification.getChannelId())) {
-            notifySonimCoverDisplay(Factory.get().getApplicationContext());
+            notifySonimCoverDisplay(Factory.get().getApplicationContext(), notificationState);
         }
 
 
@@ -1042,39 +1042,133 @@ public class BugleNotifications {
                 + "tag = " + notificationTag + ", type = " + type);
     }
 
-    private static void notifySonimCoverDisplay(final Context context) {
-        android.util.Log.i("SonimCoverDisplay", testSonimCoverDisplay(context));
+    private static final String COVER_TAG = "SonimCoverDisplay";
+    private static Object coverCallback;
+    private static Object coverService;
+    private static String coverConversation;
+    private static String coverBody;
+    private static final android.os.Handler coverHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+
+    private static void notifySonimCoverDisplay(final Context context,
+            final NotificationState state) {
+        if (!(state instanceof MessageNotificationState)) return;
+        final MessageNotificationState messages = (MessageNotificationState) state;
+        ConversationLineInfo latest = null;
+        for (ConversationLineInfo info : messages.mConvList.mConvInfos) {
+            if (!info.mNotificationEnabled || info.mLineInfos.isEmpty()) continue;
+            if (latest == null || info.mReceivedTimestamp > latest.mReceivedTimestamp) latest = info;
+        }
+        if (latest == null || !(latest.mLineInfos.get(0) instanceof MessageNotificationState.MessageLineInfo)) return;
+        final MessageNotificationState.MessageLineInfo line =
+                (MessageNotificationState.MessageLineInfo) latest.mLineInfos.get(0);
+        final String name = TextUtils.isEmpty(line.mAuthorFullName) ? "Messaging" : line.mAuthorFullName;
+        final String body = formatInboxMessage(null, line.mText, line.mAttachmentUri,
+                line.mAttachmentType).toString();
+        final String conversation = latest.mConversationId;
+        coverHandler.post(() -> android.util.Log.i(COVER_TAG,
+                showCoverNotification(context, name, body, conversation)));
     }
 
-    // Also callable from the diagnostic menu, independently of the SMS action queue.
     public static String testSonimCoverDisplay(final Context context) {
-        final String tag = "SonimCoverDisplay";
-        android.util.Log.i(tag, "Entering vendor notification integration");
+        return showCoverNotification(context, "Messaging", "This is a front display test.", null);
+    }
+
+    private static void unregisterCoverCallback() {
+        if (coverService != null && coverCallback != null) {
+            try {
+                Class<?> callbackType = Class.forName("android.app.IExtDisplayKeyPressedCallback");
+                coverService.getClass().getMethod("unRegisterKeyPressedCallback", callbackType)
+                        .invoke(coverService, coverCallback);
+            } catch (Exception | LinkageError e) {
+                android.util.Log.w(COVER_TAG, "Callback unregister failed", e);
+            }
+        }
+        coverCallback = null;
+        coverService = null;
+        coverConversation = null;
+        coverBody = null;
+    }
+
+    private static void handleCoverKey(final Context context, final int category, final int key) {
+        android.util.Log.i(COVER_TAG, "Cover key category=" + category + " key=" + key);
+        if (category != 2 || coverService == null || (key != 1 && key != 2)) return;
+        try {
+            if (!PhoneUtils.getDefault().isDefaultSmsApp()) {
+                unregisterCoverCallback();
+                return;
+            }
+            final Bundle response = new Bundle();
+            response.putString("type", key == 1 ? "view" : "dismiss");
+            if (key == 1) response.putString("content", coverBody == null ? "" : coverBody);
+            coverService.getClass().getMethod("notifyClient", int.class, Bundle.class)
+                    .invoke(coverService, 2, response);
+            final String conversation = coverConversation;
+            unregisterCoverCallback();
+            if (key == 1 && conversation != null) markMessagesAsRead(conversation);
+            android.util.Log.i(COVER_TAG, "Cover response sent");
+        } catch (Exception | LinkageError e) {
+            android.util.Log.w(COVER_TAG, "Cover key handling failed", e);
+        }
+    }
+
+    private static String showCoverNotification(final Context context, final String sender,
+            final String body, final String conversation) {
         try {
             if (Build.VERSION.SDK_INT < 26) return "Unsupported Android version";
             final NotificationManager manager = context.getSystemService(NotificationManager.class);
-            if (manager == null || !manager.areNotificationsEnabled()) {
-                return "Android notifications disabled or manager missing";
-            }
+            if (manager == null || !manager.areNotificationsEnabled()) return "Notifications disabled";
             final Object display = context.getSystemService("extdisplay");
             if (display == null) return "Vendor external display service unavailable";
-            android.util.Log.i(tag, "Vendor service found: " + display.getClass().getName());
+            unregisterCoverCallback();
+            final Class<?> callbackType = Class.forName("android.app.IExtDisplayKeyPressedCallback");
+            final String descriptor = "android.app.IExtDisplayKeyPressedCallback";
+            final android.os.Binder binder = new android.os.Binder() {
+                @Override
+                protected boolean onTransact(int code, android.os.Parcel data,
+                        android.os.Parcel reply, int flags) throws android.os.RemoteException {
+                    if (code == INTERFACE_TRANSACTION) {
+                        if (reply != null) reply.writeString(descriptor);
+                        return true;
+                    }
+                    if (code == FIRST_CALL_TRANSACTION) {
+                        data.enforceInterface(descriptor);
+                        final int category = data.readInt();
+                        final int key = data.readInt();
+                        coverHandler.post(() -> handleCoverKey(context, category, key));
+                        return true;
+                    }
+                    return super.onTransact(code, data, reply, flags);
+                }
+            };
+            final Object callback = java.lang.reflect.Proxy.newProxyInstance(
+                    context.getClassLoader(), new Class<?>[]{callbackType}, (proxy, method, args) -> {
+                        if ("asBinder".equals(method.getName())) return binder;
+                        if ("hashCode".equals(method.getName())) return System.identityHashCode(proxy);
+                        if ("equals".equals(method.getName())) return proxy == args[0];
+                        if ("toString".equals(method.getName())) return descriptor;
+                        return null;
+                    });
+            final Object registered = display.getClass()
+                    .getMethod("registerKeyPressedCallback", callbackType).invoke(display, callback);
+            if (!Boolean.TRUE.equals(registered)) return "Cover callback registration failed";
+            coverService = display;
+            coverCallback = callback;
+            coverConversation = conversation;
+            coverBody = body;
             final Bundle payload = new Bundle();
             payload.putString("title", "New message");
             payload.putString("number", "");
-            payload.putString("name", "Messaging");
+            payload.putString("name", sender);
             payload.putString("type", "notification");
-            payload.putString("content", "New message");
+            payload.putString("content", body);
             display.getClass().getMethod("notifyClient", int.class, Bundle.class)
                     .invoke(display, 2, payload);
-            return "notifyClient returned successfully (physical display not confirmed)";
-        } catch (final Exception | LinkageError e) {
-            android.util.Log.w(tag, "External display integration unavailable", e);
-            Throwable cause = e;
-            if (e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null) {
-                cause = e.getCause();
-            }
-            return cause.getClass().getName() + ": " + cause.getMessage();
+            return "Cover notification sent; keypad callback registered";
+        } catch (Exception | LinkageError e) {
+            unregisterCoverCallback();
+            android.util.Log.w(COVER_TAG, "Cover integration failed", e);
+            return e.toString();
         }
     }
 
