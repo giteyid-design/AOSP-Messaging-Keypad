@@ -1,0 +1,38 @@
+plugins { id 'com.android.application' version '8.5.2' }
+android {
+    namespace 'com.android.messaging'
+    compileSdk 30
+    defaultConfig {
+        applicationId 'com.android.messaging'
+        minSdk 23
+        targetSdk 30
+        versionCode 1
+        versionName '0.1-experimental'
+    }
+    sourceSets {
+        main {
+            manifest.srcFile '../aosp/AndroidManifest.xml'
+            java.srcDirs = ['../aosp/src', 'vendor/chips/src', 'vendor/photoviewer/src', 'vendor/vcard/java']
+            res.srcDirs = ['../aosp/res', 'vendor/chips/res', 'vendor/photoviewer/res']
+            assets.srcDirs = ['../aosp/assets']
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError false }
+}
+dependencies {
+    implementation 'androidx.core:core:1.3.2'
+    implementation 'androidx.media:media:1.2.1'
+    implementation 'androidx.legacy:legacy-support-v13:1.0.0'
+    implementation 'androidx.legacy:legacy-support-v4:1.0.0'
+    implementation 'androidx.appcompat:appcompat:1.2.0'
+    implementation 'androidx.palette:palette:1.0.0'
+    implementation 'androidx.recyclerview:recyclerview:1.1.0'
+    implementation 'androidx.fragment:fragment:1.2.5'
+    implementation 'com.google.guava:guava:30.1.1-android'
+    implementation 'com.googlecode.libphonenumber:libphonenumber:8.12.57'
+}
