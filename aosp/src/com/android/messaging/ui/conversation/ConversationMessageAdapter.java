@@ -112,6 +112,26 @@ public class ConversationMessageAdapter extends
 
             mView.setOnClickListener(viewClickListener);
             mView.setOnLongClickListener(viewLongClickListener);
+            mView.setOnKeyListener((v, code, event) -> {
+                if (code == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                        code == android.view.KeyEvent.KEYCODE_ENTER ||
+                        code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    if (event.getAction() == android.view.KeyEvent.ACTION_UP &&
+                            !event.isCanceled()) v.performLongClick();
+                    return true;
+                }
+                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN &&
+                        code == android.view.KeyEvent.KEYCODE_DPAD_DOWN &&
+                        getAdapterPosition() != RecyclerView.NO_POSITION) {
+                    RecyclerView list = (RecyclerView) v.getParent();
+                    if (list.getAdapter() != null &&
+                            getAdapterPosition() == list.getAdapter().getItemCount() - 1) {
+                        View editor = v.getRootView().findViewById(R.id.compose_message_text);
+                        if (editor != null && editor.requestFocus()) return true;
+                    }
+                }
+                return false;
+            });
         }
     }
 }
