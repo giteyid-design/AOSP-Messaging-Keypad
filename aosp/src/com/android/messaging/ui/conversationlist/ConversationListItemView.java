@@ -367,6 +367,9 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
 
         resetAnimatingState();
 
+        // The keypad focuses the row, not its inner swipe container.
+        setOnClickListener(this);
+        setOnLongClickListener(this);
         mSwipeableContainer.setOnClickListener(this);
         mSwipeableContainer.setOnLongClickListener(this);
 
@@ -610,7 +613,7 @@ public class ConversationListItemView extends FrameLayout implements OnClickList
     }
 
     private boolean processClick(final View v, final boolean isLongClick) {
-        Assert.isTrue(v == mSwipeableContainer || v == mContactIconView || v == mImagePreviewView);
+        Assert.isTrue(v == this || v == mSwipeableContainer || v == mContactIconView || v == mImagePreviewView);
         Assert.notNull(mData.getName());
 
         if (mHostInterface != null) {
