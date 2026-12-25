@@ -427,6 +427,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
                     @Override
                     public boolean onLongClick(final View view) {
                         selectMessage((ConversationMessageView) view);
+                        if (view.hasFocus()) showKeypadMessageActions();
                         return true;
                     }
                 }
@@ -597,6 +598,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
             }
         });
         mRecyclerView.setAdapter(mAdapter);
+        mRecyclerView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
 
         if (savedInstanceState != null) {
             mListState = savedInstanceState.getParcelable(SAVED_INSTANCE_STATE_LIST_VIEW_STATE_KEY);
@@ -669,6 +671,44 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
                         : MessagingContentProvider.buildConversationImagesUri(conversationId);
         UIIntents.get().launchFullScreenPhotoViewer(
                 activity, photoUri, imageBounds, imagesUri);
+    }
+
+    // Use the existing action mode callbacks and visibility rules, but present a
+    // vertical menu that is usable on a small screen with a physical D-pad.
+    private void showKeypadMessageActions() {
+        final ActionMode mode = mHost.getActionMode();
+        if (mode == null || mSelectedMessage == null || !isAdded()) return;
+        final android.widget.PopupMenu source = new android.widget.PopupMenu(
+                getActivity(), mSelectedMessage);
+        final Menu menu = source.getMenu();
+        if (!mMessageActionModeCallback.onCreateActionMode(mode, menu)) return;
+        final ArrayList<MenuItem> actions = new ArrayList<>();
+        final ArrayList<CharSequence> labels = new ArrayList<>();
+        for (int i = 0; i < menu.size(); i++) {
+            MenuItem item = menu.getItem(i);
+            if (item.isVisible() && item.isEnabled()) {
+                actions.add(item);
+                labels.add(item.getTitle());
+            }
+        }
+        final AlertDialog dialog = new AlertDialog.Builder(getActivity())
+                .setTitle("Message actions")
+                .setItems(labels.toArray(new CharSequence[0]), (d, which) -> {
+                    if (mHost.getActionMode() == mode && mSelectedMessage != null) {
+                        mMessageActionModeCallback.onActionItemClicked(mode, actions.get(which));
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, (d, which) -> {
+                    if (mHost.getActionMode() == mode) mHost.dismissActionMode();
+                })
+                .create();
+        dialog.setOnCancelListener(d -> {
+            if (mHost.getActionMode() == mode) mHost.dismissActionMode();
+        });
+        dialog.show();
+        dialog.getListView().setFocusableInTouchMode(true);
+        dialog.getListView().requestFocus();
+        dialog.getListView().setSelection(0);
     }
 
     private void selectMessage(final ConversationMessageView messageView) {
