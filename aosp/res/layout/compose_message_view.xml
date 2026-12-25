@@ -38,7 +38,7 @@
         <View
             android:id="@+id/top_margin"
             android:layout_width="match_parent"
-            android:layout_height="16dp" />
+            android:layout_height="4dp" />
 
         <include layout="@layout/attachment_preview"
             android:id="@+id/attachment_draft_view"
@@ -72,6 +72,8 @@
 
             <ImageButton
                 android:id="@+id/delete_subject_button"
+                        android:focusable="true"
+                        android:foreground="@drawable/keypad_focus_outline"
                 style="@style/AttachmentPreviewCloseButtonStyle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
@@ -105,6 +107,8 @@
 
                     <ImageButton
                         android:id="@+id/attach_media_button"
+                        android:focusable="true"
+                        android:foreground="@drawable/keypad_focus_outline"
                         style="@style/ComposeMessageViewAttachMediaButtonStyle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
@@ -123,7 +127,8 @@
                         android:layout_gravity="center"
                         android:background="@drawable/msg_bubble_input"
                         android:hint="@string/compose_message_view_hint_text"
-                        android:imeOptions="actionSend|flagNoEnterAction|flagNoExtractUi" />
+                        android:imeOptions="flagNoEnterAction|flagNoExtractUi"
+                        android:maxLines="4" />
 
                 </LinearLayout>
 
@@ -157,6 +162,8 @@
                         android:clickable="true" />
                     <ImageButton
                         android:id="@+id/send_message_button"
+                        android:focusable="true"
+                        android:foreground="@drawable/keypad_focus_outline"
                         android:layout_width="@dimen/conversation_message_contact_icon_size"
                         android:layout_height="@dimen/conversation_message_contact_icon_size"
                         android:src="@drawable/ic_send_light"
