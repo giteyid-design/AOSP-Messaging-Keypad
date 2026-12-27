@@ -105,7 +105,7 @@ public class ConversationActivity extends BugleActionBarActivity
         }
         if (mUiState != null && mUiState.shouldShowContactPickerFragment()) {
             final ContactPickerFragment contact = getContactPicker();
-            if (slot == 0) openOptionsMenu();
+            if (slot == 0) showKeypadMenu();
             if (contact != null && slot == 1) contact.keypadContacts();
             if (contact != null && slot == 2) contact.keypadNext();
             return;
@@ -118,7 +118,7 @@ public class ConversationActivity extends BugleActionBarActivity
         if (slot == 1 && fragment.keypadCanCall()) fragment.openKeypadDialer();
         if (slot == 0) {
             if (fragment.keypadIsComposing()) fragment.keypadAttach();
-            else openOptionsMenu();
+            else showKeypadMenu();
         }
         if (slot == 2) {
             if (fragment.keypadIsComposing()) fragment.keypadSend();
