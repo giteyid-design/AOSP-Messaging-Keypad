@@ -509,7 +509,21 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
         final View view = inflater.inflate(R.layout.conversation_fragment, container, false);
         view.findViewById(R.id.keypad_call_label).setOnClickListener(v -> openKeypadDialer());
         mRecyclerView = (RecyclerView) view.findViewById(android.R.id.list);
-        final LinearLayoutManager manager = new LinearLayoutManager(getActivity());
+        final LinearLayoutManager manager = new LinearLayoutManager(getActivity()) {
+            @Override
+            public boolean requestChildRectangleOnScreen(final RecyclerView parent,
+                    final View child, final Rect rect, final boolean immediate,
+                    final boolean focusedChildVisible) {
+                // Focusing an oversized message must not jump to its beginning or end.
+                if (child.getHeight() > parent.getHeight() - parent.getPaddingTop()
+                        - parent.getPaddingBottom() && child.getBottom() > parent.getPaddingTop()
+                        && child.getTop() < parent.getHeight() - parent.getPaddingBottom()) {
+                    return false;
+                }
+                return super.requestChildRectangleOnScreen(parent, child, rect, immediate,
+                        focusedChildVisible);
+            }
+        };
         manager.setStackFromEnd(true);
         manager.setReverseLayout(false);
         mRecyclerView.setHasFixedSize(true);
@@ -1040,6 +1054,25 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
     }
 
     // TODO: Remove isBound and replace it with ensureBound after b/15704674.
+    public boolean focusLatestMessageForUp() {
+        if (mRecyclerView == null || !mRecyclerView.isShown()) return false;
+        final View focused = getActivity().getCurrentFocus();
+        // Never steal focus from attachment picker, composer, or other controls.
+        if (focused != null && focused != mRecyclerView) return false;
+        for (int i = mRecyclerView.getChildCount() - 1; i >= 0; i--) {
+            final View row = mRecyclerView.getChildAt(i);
+            if (row instanceof ConversationMessageView && row.requestFocus()) {
+                final int hidden = mRecyclerView.getPaddingTop() - row.getTop();
+                if (hidden > 0) {
+                    mRecyclerView.scrollBy(0, -Math.min(hidden, Math.round(40 *
+                            getResources().getDisplayMetrics().density)));
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
     public boolean openKeypadDialer() {
         if (!isAdded() || !mBinding.isBound()) return false;
         final ConversationData data = mBinding.getData();
