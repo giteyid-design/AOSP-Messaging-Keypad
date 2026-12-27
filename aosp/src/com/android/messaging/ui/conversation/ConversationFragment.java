@@ -507,6 +507,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
     public View onCreateView(final LayoutInflater inflater, final ViewGroup container,
             final Bundle savedInstanceState) {
         final View view = inflater.inflate(R.layout.conversation_fragment, container, false);
+        view.findViewById(R.id.keypad_call_label).setOnClickListener(v -> openKeypadDialer());
         mRecyclerView = (RecyclerView) view.findViewById(android.R.id.list);
         final LinearLayoutManager manager = new LinearLayoutManager(getActivity());
         manager.setStackFromEnd(true);
@@ -1039,6 +1040,25 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
     }
 
     // TODO: Remove isBound and replace it with ensureBound after b/15704674.
+    public boolean openKeypadDialer() {
+        if (!isAdded() || !mBinding.isBound()) return false;
+        final ConversationData data = mBinding.getData();
+        if (!data.getParticipantsLoaded()) return false;
+        final String number = data.getParticipantPhoneNumber();
+        if (TextUtils.isEmpty(number) || !PhoneUtils.getDefault().isVoiceCapable()) {
+            android.widget.Toast.makeText(getActivity(), "No single phone number to call",
+                    android.widget.Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        try {
+            startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)));
+        } catch (android.content.ActivityNotFoundException e) {
+            android.widget.Toast.makeText(getActivity(), "Phone app unavailable",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+        return true;
+    }
+
     public boolean isBound() {
         return mBinding.isBound();
     }
