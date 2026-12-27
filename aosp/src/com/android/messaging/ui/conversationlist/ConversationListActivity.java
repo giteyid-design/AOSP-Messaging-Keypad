@@ -40,9 +40,9 @@ public class ConversationListActivity extends AbstractConversationListActivity {
 
     private void updateNativeSoftkeys(final boolean show) {
         final android.content.Intent intent = new android.content.Intent("android.intent.action.CHANGE_NAV_BAR");
-        intent.putExtra("left", show ? "Menu" : " ");
-        intent.putExtra("center", " ");
-        intent.putExtra("right", show && !isInConversationListSelectMode() ? "New message" : " ");
+        intent.putExtra("left", show ? (isInConversationListSelectMode() ? "Cancel" : "Menu") : " ");
+        intent.putExtra("center", show ? (isInConversationListSelectMode() ? "Select" : "Multi-select") : " ");
+        intent.putExtra("right", show ? (isInConversationListSelectMode() ? "Done" : "New message") : " ");
         sendBroadcast(intent);
     }
 
@@ -51,6 +51,20 @@ public class ConversationListActivity extends AbstractConversationListActivity {
         final int key = event.getKeyCode();
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
             android.util.Log.d("SonimSoftKeys", "list key=" + key + " scan=" + event.getScanCode());
+        }
+        if (key == 294 || (isInConversationListSelectMode() && (key == 82 || key == 295))) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+                final android.view.View row = getCurrentFocus();
+                if (key == 82) exitMultiSelectState();
+                else if (key == 295) {
+                    if (row != null) showKeypadConversationActions(row);
+                } else if (row instanceof ConversationListItemView) {
+                    if (isInConversationListSelectMode()) row.performClick();
+                    else row.performLongClick();
+                }
+                updateNativeSoftkeys(true);
+            }
+            return true;
         }
         if ((key == 295 || key == android.view.KeyEvent.KEYCODE_SOFT_RIGHT
                 || key == android.view.KeyEvent.KEYCODE_F2)
