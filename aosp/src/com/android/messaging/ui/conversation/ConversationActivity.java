@@ -59,13 +59,21 @@ public class ConversationActivity extends BugleActionBarActivity
     // Tracks whether onPause is called.
     private boolean mIsPaused;
 
+    private void updateNativeSoftkeys(final boolean show) {
+        final android.content.Intent intent = new android.content.Intent("android.intent.action.CHANGE_NAV_BAR");
+        intent.putExtra("left", show ? "Menu" : " ");
+        intent.putExtra("center", show && getConversationFragment() != null && getActionMode() == null ? "Call" : " ");
+        intent.putExtra("right", " ");
+        sendBroadcast(intent);
+    }
+
     @Override
     public boolean dispatchKeyEvent(final android.view.KeyEvent event) {
         final int key = event.getKeyCode();
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
             android.util.Log.d("SonimSoftKeys", "key=" + key + " scan=" + event.getScanCode());
         }
-        if (getActionMode() == null && (key == android.view.KeyEvent.KEYCODE_F3
+        if (getActionMode() == null && (key == 294 || key == android.view.KeyEvent.KEYCODE_F3
                 || key == android.view.KeyEvent.KEYCODE_CALL)) {
             final ConversationFragment fragment = getConversationFragment();
             if (fragment != null && fragment.isBound()) {
@@ -161,10 +169,12 @@ public class ConversationActivity extends BugleActionBarActivity
         // a previous onStop() instead of an onDestroy().
         mInstanceStateSaved = false;
         mIsPaused = false;
+        if (hasWindowFocus()) updateNativeSoftkeys(true);
     }
 
     @Override
     protected void onPause() {
+        updateNativeSoftkeys(false);
         super.onPause();
         mIsPaused = true;
     }
@@ -172,6 +182,7 @@ public class ConversationActivity extends BugleActionBarActivity
     @Override
     public void onWindowFocusChanged(final boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) updateNativeSoftkeys(true);
         final ConversationFragment conversationFragment = getConversationFragment();
         // When the screen is turned on, the last used activity gets resumed, but it gets
         // window focus only after the lock screen is unlocked.
@@ -291,6 +302,7 @@ public class ConversationActivity extends BugleActionBarActivity
 
     @Override // From ConversationFragmentHost
     public void onConversationParticipantDataLoaded(final int numberOfParticipants) {
+        if (hasWindowFocus() && !mIsPaused) updateNativeSoftkeys(true);
     }
 
     @Override // From ConversationFragmentHost
