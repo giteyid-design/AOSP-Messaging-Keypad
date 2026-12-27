@@ -173,6 +173,26 @@ public class BugleActionBarActivity extends AppCompatActivity implements ImeUtil
         return mImeOpen;
     }
 
+    public void showKeypadMenu() {
+        if (mActionBarMenu == null) { openOptionsMenu(); return; }
+        final java.util.ArrayList<MenuItem> items = new java.util.ArrayList<>();
+        final java.util.ArrayList<CharSequence> titles = new java.util.ArrayList<>();
+        for (int i = 0; i < mActionBarMenu.size(); i++) {
+            final MenuItem item = mActionBarMenu.getItem(i);
+            if (item.isVisible() && item.isEnabled()) {
+                items.add(item);
+                titles.add(item.getTitle());
+            }
+        }
+        if (items.isEmpty()) { openOptionsMenu(); return; }
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Menu").setItems(titles.toArray(new CharSequence[0]),
+                        (d, which) -> onMenuItemSelected(android.view.Window.FEATURE_OPTIONS_PANEL, items.get(which)))
+                .create();
+        dialog.show();
+        KeypadDialogs.menu(this, dialog);
+    }
+
     @Override
     public boolean onCreateOptionsMenu(final Menu menu) {
         mActionBarMenu = menu;
