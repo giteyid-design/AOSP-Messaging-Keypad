@@ -74,7 +74,42 @@ public class GalleryGridView extends MediaPickerGridView implements
         mSelectedImages = new ArrayMap<Uri, MessagePartData>();
         setFocusable(true);
         setFocusableInTouchMode(true);
+        setSelector(android.R.color.transparent);
+        setDrawSelectorOnTop(false);
         setOnItemClickListener((parent, view, position, id) -> view.performClick());
+    }
+
+    @Override
+    protected void dispatchDraw(final android.graphics.Canvas canvas) {
+        super.dispatchDraw(canvas);
+        // GridView owns keyboard focus, not the individual thumbnail views.
+        if (!hasFocus() || isInTouchMode()) return;
+        final int position = getSelectedItemPosition();
+        final View child = getChildAt(position - getFirstVisiblePosition());
+        if (position == INVALID_POSITION || child == null) return;
+        final float density = getResources().getDisplayMetrics().density;
+        final android.graphics.Paint paint = new android.graphics.Paint(
+                android.graphics.Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        final float inset = 3 * density;
+        paint.setStrokeWidth(6 * density);
+        paint.setColor(android.graphics.Color.WHITE);
+        canvas.drawRect(child.getLeft() + inset, child.getTop() + inset,
+                child.getRight() - inset, child.getBottom() - inset, paint);
+        paint.setStrokeWidth(3 * density);
+        paint.setColor(0xff0078d4);
+        canvas.drawRect(child.getLeft() + inset, child.getTop() + inset,
+                child.getRight() - inset, child.getBottom() - inset, paint);
+    }
+
+    @Override
+    protected void onFocusChanged(final boolean gainFocus, final int direction,
+            final Rect previouslyFocusedRect) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect);
+        if (gainFocus && getSelectedItemPosition() == INVALID_POSITION && getCount() > 0) {
+            setSelection(0);
+        }
+        invalidate();
     }
 
     public void setHostInterface(final GalleryGridViewListener hostInterface) {
