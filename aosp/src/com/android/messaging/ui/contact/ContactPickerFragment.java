@@ -290,7 +290,7 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
                 mPendingExplodeView = view;
             }
             mRecipientTextView.appendRecipientEntry(item.getRecipientEntry());
-        } else if (mContactPickingMode != MODE_PICK_INITIAL_CONTACT) {
+        } else {
             mRecipientTextView.removeRecipientEntry(item.getRecipientEntry());
         }
     }
@@ -357,7 +357,7 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
             switch (mContactPickingMode) {
                 case MODE_PICK_INITIAL_CONTACT:
                     addMoreParticipantsItem.setVisible(false);
-                    confirmParticipantsItem.setVisible(false);
+                    confirmParticipantsItem.setVisible(true);
                     mCustomHeaderViewPager.setVisibility(View.VISIBLE);
                     mComposeDivider.setVisibility(View.INVISIBLE);
                     mRecipientTextView.setEnabled(true);
@@ -468,8 +468,7 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
     }
 
     public void keypadNext() {
-        if (keypadContactListFocused()) keypadContacts();
-        else if (mRecipientTextView != null) maybeGetOrCreateConversation();
+        if (mRecipientTextView != null) maybeGetOrCreateConversation();
     }
 
     private void maybeGetOrCreateConversation() {
@@ -490,10 +489,8 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
     @Override
     public void onContactChipsChanged(final int oldCount, final int newCount) {
         Assert.isTrue(oldCount != newCount);
-        if (mContactPickingMode == MODE_PICK_INITIAL_CONTACT) {
-            // Initial picking mode. Start a conversation once a recipient has been picked.
-            maybeGetOrCreateConversation();
-        } else if (mContactPickingMode == MODE_CHIPS_ONLY) {
+        // Keep the recipient picker open until Next is explicitly pressed.
+        if (mContactPickingMode == MODE_CHIPS_ONLY) {
             // oldCount == 0 means we are restoring from savedInstanceState to add the existing
             // chips, don't switch to "add more participants" mode in this case.
             if (oldCount > 0 && mRecipientTextView.isFocused()) {
@@ -525,12 +522,7 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
      */
     @Override
     public void onEntryComplete() {
-        if (mContactPickingMode == MODE_PICK_INITIAL_CONTACT ||
-                mContactPickingMode == MODE_PICK_MORE_CONTACTS ||
-                mContactPickingMode == MODE_PICK_MAX_PARTICIPANTS) {
-            // Avoid multiple calls to create in race cases (hit done right after selecting contact)
-            maybeGetOrCreateConversation();
-        }
+        // Completing a typed recipient must not open a conversation. Use Next to confirm.
     }
 
     private void invalidateContactLists() {
