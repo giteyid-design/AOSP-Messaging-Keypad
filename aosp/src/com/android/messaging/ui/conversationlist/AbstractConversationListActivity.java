@@ -308,7 +308,7 @@ public abstract class AbstractConversationListActivity  extends BugleActionBarAc
     }
 
 
-    private void showKeypadConversationActions(final View anchor) {
+    protected void showKeypadConversationActions(final View anchor) {
         final ActionMode mode = getActionMode();
         if (mode == null || !(getActionModeCallback() instanceof MultiSelectActionModeCallback)) {
             return;
