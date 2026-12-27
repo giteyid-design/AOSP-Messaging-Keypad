@@ -38,19 +38,27 @@ public class ConversationListActivity extends AbstractConversationListActivity {
         handleCoverTestIntent(getIntent());
     }
 
+    private void updateNativeSoftkeys(final boolean show) {
+        final android.content.Intent intent = new android.content.Intent("android.intent.action.CHANGE_NAV_BAR");
+        intent.putExtra("left", show ? "Menu" : " ");
+        intent.putExtra("center", " ");
+        intent.putExtra("right", show && !isInConversationListSelectMode() ? "New message" : " ");
+        sendBroadcast(intent);
+    }
+
     @Override
     public boolean dispatchKeyEvent(final android.view.KeyEvent event) {
         final int key = event.getKeyCode();
-        if (key == android.view.KeyEvent.KEYCODE_SOFT_RIGHT ||
-                key == android.view.KeyEvent.KEYCODE_F2) {
-            final android.view.View compose = findViewById(R.id.start_new_conversation_button);
-            if (compose != null && compose.isShown() && compose.isEnabled()
-                    && !isInConversationListSelectMode()) {
-                if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
-                    compose.performClick();
-                }
-                return true;
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            android.util.Log.d("SonimSoftKeys", "list key=" + key + " scan=" + event.getScanCode());
+        }
+        if ((key == 295 || key == android.view.KeyEvent.KEYCODE_SOFT_RIGHT
+                || key == android.view.KeyEvent.KEYCODE_F2)
+                && !isInConversationListSelectMode()) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+                onActionBarStartNewConversation();
             }
+            return true;
         }
         if (key == android.view.KeyEvent.KEYCODE_SOFT_LEFT) {
             if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
@@ -59,6 +67,12 @@ public class ConversationListActivity extends AbstractConversationListActivity {
             return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    @Override
+    protected void onPause() {
+        updateNativeSoftkeys(false);
+        super.onPause();
     }
 
     @Override
@@ -111,6 +125,7 @@ public class ConversationListActivity extends AbstractConversationListActivity {
         // while not in the app (e.g. Talkback enabled/disable affects new conversation
         // button)
         supportInvalidateOptionsMenu();
+        if (hasWindowFocus()) updateNativeSoftkeys(true);
     }
 
     @Override
@@ -201,6 +216,7 @@ public class ConversationListActivity extends AbstractConversationListActivity {
     @Override
     public void onWindowFocusChanged(final boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) updateNativeSoftkeys(true);
         final ConversationListFragment conversationListFragment =
                 (ConversationListFragment) getFragmentManager().findFragmentById(
                         R.id.conversation_list_fragment);
