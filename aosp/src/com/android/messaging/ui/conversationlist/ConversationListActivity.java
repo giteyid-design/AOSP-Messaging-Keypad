@@ -42,7 +42,7 @@ public class ConversationListActivity extends AbstractConversationListActivity {
         final android.content.Intent intent = new android.content.Intent("android.intent.action.CHANGE_NAV_BAR");
         intent.putExtra("left", show ? (isInConversationListSelectMode() ? "Cancel" : "Menu") : " ");
         intent.putExtra("center", show ? (isInConversationListSelectMode() ? "Select" : " ") : " ");
-        intent.putExtra("right", show ? (isInConversationListSelectMode() ? "Done" : "New message") : " ");
+        intent.putExtra("right", show ? (isInConversationListSelectMode() ? "Options" : "New message") : " ");
         sendBroadcast(intent);
     }
 
@@ -52,30 +52,21 @@ public class ConversationListActivity extends AbstractConversationListActivity {
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
             android.util.Log.d("SonimSoftKeys", "list key=" + key + " scan=" + event.getScanCode());
         }
-        if (key == 294 || (isInConversationListSelectMode() && (key == 82 || key == 295))) {
+        final boolean selecting = isInConversationListSelectMode();
+        final boolean left = key == 82 || key == android.view.KeyEvent.KEYCODE_SOFT_LEFT;
+        final boolean right = key == 295 || key == android.view.KeyEvent.KEYCODE_SOFT_RIGHT
+                || key == android.view.KeyEvent.KEYCODE_F2;
+        if (left || right || key == 294) {
             if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
-                final android.view.View row = getCurrentFocus();
-                if (key == 82) exitMultiSelectState();
-                else if (key == 295) {
-                    if (row != null) showKeypadConversationActions(row);
-                } else if (row instanceof ConversationListItemView) {
-                    if (isInConversationListSelectMode()) row.performClick();
-                }
-                updateNativeSoftkeys(true);
-            }
-            return true;
-        }
-        if ((key == 295 || key == android.view.KeyEvent.KEYCODE_SOFT_RIGHT
-                || key == android.view.KeyEvent.KEYCODE_F2)
-                && !isInConversationListSelectMode()) {
-            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
-                onActionBarStartNewConversation();
-            }
-            return true;
-        }
-        if (key == 82 || key == android.view.KeyEvent.KEYCODE_SOFT_LEFT) {
-            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
-                showKeypadMenu();
+                if (left && selecting) exitMultiSelectState();
+                else if (left) showKeypadMenu();
+                else if (right && selecting) {
+                    showKeypadConversationActions(findViewById(android.R.id.list));
+                    return true; // Do not overwrite the dialog's native labels.
+                } else if (right) onActionBarStartNewConversation();
+                else if (selecting && getCurrentFocus() instanceof ConversationListItemView)
+                    getCurrentFocus().performClick();
+                if (hasWindowFocus()) updateNativeSoftkeys(true);
             }
             return true;
         }
@@ -205,6 +196,12 @@ public class ConversationListActivity extends AbstractConversationListActivity {
                 .setMessage(result)
                 .setPositiveButton("OK", null)
                 .show();
+    }
+
+    @Override
+    protected void exitMultiSelectState() {
+        super.exitMultiSelectState();
+        if (hasWindowFocus()) updateNativeSoftkeys(true);
     }
 
     @Override
