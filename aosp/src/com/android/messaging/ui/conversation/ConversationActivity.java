@@ -59,34 +59,105 @@ public class ConversationActivity extends BugleActionBarActivity
     // Tracks whether onPause is called.
     private boolean mIsPaused;
 
+    private String mLastSoftkeys = "";
+    private final android.os.Handler mSoftkeyHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable mSoftkeyRefresh = new Runnable() {
+        @Override public void run() {
+            if (mIsPaused || !hasWindowFocus()) return;
+            updateNativeSoftkeys(true);
+            mSoftkeyHandler.postDelayed(this, 250);
+        }
+    };
+
+    private String[] keypadLabels() {
+        final ConversationFragment fragment = getConversationFragment();
+        if (fragment != null && fragment.isBound()) {
+            final com.android.messaging.ui.mediapicker.MediaPicker picker = fragment.getMediaPicker();
+            if (picker != null && picker.isOpen()) return picker.keypadLabels();
+        }
+        if (mUiState != null && mUiState.shouldShowContactPickerFragment())
+            return new String[]{"Menu", "Contacts", "Next"};
+        if (fragment == null || !fragment.isBound()) return new String[]{"Menu", " ", " "};
+        if (getActionMode() != null) return new String[]{"Cancel", " ", " "};
+        final String call = fragment.keypadCanCall() ? "Call" : " ";
+        if (fragment.keypadIsComposing())
+            return new String[]{"Attach", call, fragment.keypadCanSend() ? "Send" : " "};
+        return new String[]{"Menu", call, fragment.keypadCanForward() ? "Forward" : "Reply"};
+    }
+
     private void updateNativeSoftkeys(final boolean show) {
+        final String[] labels = show ? keypadLabels() : new String[]{" ", " ", " "};
+        final String signature = java.util.Arrays.toString(labels);
+        if (signature.equals(mLastSoftkeys)) return;
+        mLastSoftkeys = signature;
         final android.content.Intent intent = new android.content.Intent("android.intent.action.CHANGE_NAV_BAR");
-        intent.putExtra("left", show ? "Menu" : " ");
-        intent.putExtra("center", show && getConversationFragment() != null && getActionMode() == null ? "Call" : " ");
-        intent.putExtra("right", " ");
+        intent.putExtra("left", labels[0]);
+        intent.putExtra("center", labels[1]);
+        intent.putExtra("right", labels[2]);
         sendBroadcast(intent);
+    }
+
+    private void keypadAction(final int slot) {
+        final ConversationFragment fragment = getConversationFragment();
+        if (fragment != null && fragment.isBound()) {
+            final com.android.messaging.ui.mediapicker.MediaPicker picker = fragment.getMediaPicker();
+            if (picker != null && picker.isOpen()) { picker.keypadAction(slot); return; }
+        }
+        if (mUiState != null && mUiState.shouldShowContactPickerFragment()) {
+            final ContactPickerFragment contact = getContactPicker();
+            if (slot == 0) openOptionsMenu();
+            if (contact != null && slot == 1) contact.keypadContacts();
+            if (contact != null && slot == 2) contact.keypadNext();
+            return;
+        }
+        if (getActionMode() != null) {
+            if (slot == 0) dismissActionMode();
+            return;
+        }
+        if (fragment == null || !fragment.isBound()) return;
+        if (slot == 1 && fragment.keypadCanCall()) fragment.openKeypadDialer();
+        if (slot == 0) {
+            if (fragment.keypadIsComposing()) fragment.keypadAttach();
+            else openOptionsMenu();
+        }
+        if (slot == 2) {
+            if (fragment.keypadIsComposing()) fragment.keypadSend();
+            else if (fragment.keypadCanForward()) fragment.keypadForward();
+            else fragment.keypadReply();
+        }
     }
 
     @Override
     public boolean dispatchKeyEvent(final android.view.KeyEvent event) {
         final int key = event.getKeyCode();
+        final int action = event.getAction();
+        final ConversationFragment fragment = getConversationFragment();
+        final com.android.messaging.ui.mediapicker.MediaPicker picker =
+                fragment != null && fragment.isBound() ? fragment.getMediaPicker() : null;
+        final boolean reading = fragment != null && fragment.isBound() &&
+                !fragment.keypadIsComposing() && (picker == null || !picker.isOpen()) &&
+                (mUiState == null || !mUiState.shouldShowContactPickerFragment()) && getActionMode() == null;
+        if (reading && key == android.view.KeyEvent.KEYCODE_DPAD_DOWN &&
+                action == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() >= 12) {
+            if (event.getRepeatCount() == 12) fragment.keypadNewest();
+            return true;
+        }
         if (key == android.view.KeyEvent.KEYCODE_DPAD_UP &&
-                event.getAction() == android.view.KeyEvent.ACTION_DOWN && getActionMode() == null) {
-            final ConversationFragment fragment = getConversationFragment();
+                action == android.view.KeyEvent.ACTION_DOWN && getActionMode() == null &&
+                (picker == null || !picker.isOpen())) {
             if (fragment != null && fragment.focusLatestMessageForUp()) return true;
         }
-        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-            android.util.Log.d("SonimSoftKeys", "key=" + key + " scan=" + event.getScanCode());
-        }
-        if (getActionMode() == null && (key == 294 || key == android.view.KeyEvent.KEYCODE_F3
-                || key == android.view.KeyEvent.KEYCODE_CALL)) {
-            final ConversationFragment fragment = getConversationFragment();
-            if (fragment != null && fragment.isBound()) {
-                if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
-                    fragment.openKeypadDialer();
-                }
-                return true;
+        final int slot = key == 82 || key == 1 ? 0 : key == 294 ? 1 : key == 295 ? 2 : -1;
+        if (slot >= 0) {
+            if (action == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+                keypadAction(slot);
+                updateNativeSoftkeys(true);
             }
+            return true;
+        }
+        if (key == android.view.KeyEvent.KEYCODE_CALL && reading && fragment.keypadCanCall()) {
+            if (action == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) fragment.openKeypadDialer();
+            return true;
         }
         return super.dispatchKeyEvent(event);
     }
@@ -174,11 +245,15 @@ public class ConversationActivity extends BugleActionBarActivity
         // a previous onStop() instead of an onDestroy().
         mInstanceStateSaved = false;
         mIsPaused = false;
-        if (hasWindowFocus()) updateNativeSoftkeys(true);
+        if (hasWindowFocus()) {
+            mSoftkeyHandler.removeCallbacks(mSoftkeyRefresh);
+            mSoftkeyRefresh.run();
+        }
     }
 
     @Override
     protected void onPause() {
+        mSoftkeyHandler.removeCallbacks(mSoftkeyRefresh);
         updateNativeSoftkeys(false);
         super.onPause();
         mIsPaused = true;
@@ -187,7 +262,11 @@ public class ConversationActivity extends BugleActionBarActivity
     @Override
     public void onWindowFocusChanged(final boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) updateNativeSoftkeys(true);
+        mSoftkeyHandler.removeCallbacks(mSoftkeyRefresh);
+        if (hasFocus) {
+            mLastSoftkeys = "";
+            mSoftkeyRefresh.run();
+        }
         final ConversationFragment conversationFragment = getConversationFragment();
         // When the screen is turned on, the last used activity gets resumed, but it gets
         // window focus only after the lock screen is unlocked.
