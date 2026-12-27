@@ -730,7 +730,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
         mHost.dismissActionMode();
     }
 
-    private void showKeypadMessageActions() {
+    public void showKeypadMessageActions() {
         final ActionMode mode = mHost.getActionMode();
         if (mode == null || mSelectedMessage == null || !isAdded()) return;
         final android.widget.PopupMenu source = new android.widget.PopupMenu(
