@@ -74,6 +74,7 @@ public class GalleryGridView extends MediaPickerGridView implements
         mSelectedImages = new ArrayMap<Uri, MessagePartData>();
         setFocusable(true);
         setFocusableInTouchMode(true);
+        setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         setSelector(android.R.color.transparent);
         setDrawSelectorOnTop(false);
         setOnItemClickListener((parent, view, position, id) -> view.performClick());
@@ -83,7 +84,7 @@ public class GalleryGridView extends MediaPickerGridView implements
     protected void dispatchDraw(final android.graphics.Canvas canvas) {
         super.dispatchDraw(canvas);
         // GridView owns keyboard focus, not the individual thumbnail views.
-        if (!hasFocus() || isInTouchMode()) return;
+        if (!hasFocus()) return;
         final int position = getSelectedItemPosition();
         final View child = getChildAt(position - getFirstVisiblePosition());
         if (position == INVALID_POSITION || child == null) return;
@@ -116,8 +117,46 @@ public class GalleryGridView extends MediaPickerGridView implements
         if (canToggleMultiSelect()) toggleMultiSelect();
     }
 
+    public boolean keypadMove(final int key) {
+        final int count = getCount();
+        if (count == 0) return true;
+        final int columns = Math.max(1, getNumColumns());
+        int position = getSelectedItemPosition();
+        if (position == INVALID_POSITION) {
+            setSelection(Math.max(0, getFirstVisiblePosition()));
+            invalidate();
+            return true;
+        }
+        int next = position;
+        switch (key) {
+            case android.view.KeyEvent.KEYCODE_DPAD_LEFT:
+                if (position % columns > 0) next--;
+                break;
+            case android.view.KeyEvent.KEYCODE_DPAD_RIGHT:
+                if (position % columns < columns - 1 && position + 1 < count) next++;
+                break;
+            case android.view.KeyEvent.KEYCODE_DPAD_UP:
+                if (position < columns) return false;
+                next -= columns;
+                break;
+            case android.view.KeyEvent.KEYCODE_DPAD_DOWN:
+                if (position + columns < count) next += columns;
+                else if (position / columns < (count - 1) / columns) next = count - 1;
+                break;
+        }
+        setSelection(next);
+        invalidate();
+        return true;
+    }
+
     public void keypadSelect() {
-        if (getSelectedItemPosition() == INVALID_POSITION && getCount() > 0) setSelection(0);
+        if (getCount() == 0) return;
+        if (getSelectedItemPosition() == INVALID_POSITION) {
+            requestFocus();
+            setSelection(Math.max(0, getFirstVisiblePosition()));
+            post(() -> { if (isShown() && hasFocus() && getSelectedItemPosition() != INVALID_POSITION) keypadSelect(); });
+            return;
+        }
         final int position = getSelectedItemPosition();
         final View child = getChildAt(position - getFirstVisiblePosition());
         if (child != null && position != INVALID_POSITION) child.performClick();
