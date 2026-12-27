@@ -721,6 +721,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
             if (mHost.getActionMode() == mode) mHost.dismissActionMode();
         });
         dialog.show();
+        com.android.messaging.ui.KeypadDialogs.menu(getActivity(), dialog);
         dialog.getListView().setFocusableInTouchMode(true);
         dialog.getListView().requestFocus();
         dialog.getListView().setSelection(0);
@@ -816,6 +817,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
         final boolean supportCallAction = (PhoneUtils.getDefault().isVoiceCapable() &&
                 data.getParticipantPhoneNumber() != null);
         menu.findItem(R.id.action_call).setVisible(supportCallAction);
+        menu.findItem(R.id.action_call).setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
     }
 
     @Override
@@ -867,7 +869,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
 
             case R.id.action_delete:
                 if (isReadyForAction()) {
-                    new AlertDialog.Builder(getActivity())
+                    final AlertDialog confirmation = new AlertDialog.Builder(getActivity())
                             .setTitle(getResources().getQuantityString(
                                     R.plurals.delete_conversations_confirmation_dialog_title, 1))
                             .setPositiveButton(R.string.delete_conversation_confirmation_button,
@@ -880,6 +882,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
                             })
                             .setNegativeButton(R.string.delete_conversation_decline_button, null)
                             .show();
+                    com.android.messaging.ui.KeypadDialogs.confirmation(getActivity(), confirmation);
                 } else {
                     warnOfMissingActionConditions(false /*sending*/,
                             null /*commandToRunAfterActionConditionResolved*/);
@@ -1322,7 +1325,9 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
                     }
                 });
             }
-            builder.create().show();
+            final AlertDialog confirmation = builder.create();
+            confirmation.show();
+            com.android.messaging.ui.KeypadDialogs.confirmation(getActivity(), confirmation);
         } else {
             warnOfMissingActionConditions(false /*sending*/,
                     null /*commandToRunAfterActionConditionResolved*/);
