@@ -88,8 +88,8 @@
     <dimen name="gallery_icon_size">40dp</dimen>
     <dimen name="single_attachment_min_dimen">50dp</dimen>
     <dimen name="single_attachment_max_height">150dp</dimen>
-    <dimen name="multiple_attachment_preview_height">130dp</dimen>
-    <dimen name="multiple_attachment_preview_width">200dp</dimen>
+    <dimen name="multiple_attachment_preview_height">80dp</dimen>
+    <dimen name="multiple_attachment_preview_width">112dp</dimen>
     <dimen name="multiple_attachment_preview_padding">1dp</dimen>
     <dimen name="attachment_preview_more_items_text_size">22sp</dimen>
 
