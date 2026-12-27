@@ -38,7 +38,11 @@ public class ConversationListActivity extends AbstractConversationListActivity {
         handleCoverTestIntent(getIntent());
     }
 
+    @Override
+    protected boolean useKeypadOnlyMenu() { return true; }
+
     private void updateNativeSoftkeys(final boolean show) {
+        refreshKeypadMenuVisibility();
         final android.content.Intent intent = new android.content.Intent("android.intent.action.CHANGE_NAV_BAR");
         intent.putExtra("left", show ? (isInConversationListSelectMode() ? "Cancel" : "Menu") : " ");
         intent.putExtra("center", show ? (isInConversationListSelectMode() ? "Select" : " ") : " ");
