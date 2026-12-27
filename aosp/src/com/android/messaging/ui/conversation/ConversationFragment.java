@@ -287,7 +287,9 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
 
             // ShareActionProvider does not work with ActionMode. So we use a normal menu item.
             menu.findItem(R.id.share_message_menu).setVisible(data.getCanForwardMessage());
-            menu.findItem(R.id.save_attachment).setVisible(mSelectedAttachment != null);
+            menu.findItem(R.id.save_attachment).setVisible(!data.getAttachments().isEmpty());
+            menu.add(0, 0x534f504e, 1, "Open in default viewer")
+                    .setVisible(!keypadImageAttachments(data).isEmpty());
             menu.findItem(R.id.forward_message_menu).setVisible(data.getCanForwardMessage());
 
             // TODO: We may want to support copying attachments in the future, but it's
@@ -308,13 +310,17 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
             final ConversationMessageData data = mSelectedMessage.getData();
             final String messageId = data.getMessageId();
             switch (menuItem.getItemId()) {
+                case 0x534f504e:
+                    keypadOpenImage(data);
+                    return true;
                 case R.id.save_attachment:
-                    if (OsUtil.hasStoragePermission()) {
+                    if (android.os.Build.VERSION.SDK_INT >= 29 || OsUtil.hasStoragePermission()) {
                         final SaveAttachmentTask saveAttachmentTask = new SaveAttachmentTask(
                                 getActivity());
                         for (final MessagePartData part : data.getAttachments()) {
-                            saveAttachmentTask.addAttachmentToSave(part.getContentUri(),
-                                    part.getContentType());
+                            if (part.getContentUri() != null && (mSelectedAttachment == null || part == mSelectedAttachment)) {
+                                saveAttachmentTask.addAttachmentToSave(part.getContentUri(), part.getContentType());
+                            }
                         }
                         if (saveAttachmentTask.getAttachmentCount() > 0) {
                             saveAttachmentTask.executeOnThreadPool();
@@ -690,6 +696,47 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
 
     // Use the existing action mode callbacks and visibility rules, but present a
     // vertical menu that is usable on a small screen with a physical D-pad.
+    private List<MessagePartData> keypadImageAttachments(final ConversationMessageData data) {
+        final List<MessagePartData> images = new ArrayList<>();
+        for (final MessagePartData part : data.getAttachments()) {
+            if (part.isImage() && part.getContentUri() != null) images.add(part);
+        }
+        return images;
+    }
+
+    private void keypadOpenImage(final ConversationMessageData data) {
+        final List<MessagePartData> images = keypadImageAttachments(data);
+        if (images.isEmpty()) return;
+        if (mSelectedAttachment != null && mSelectedAttachment.isImage()) {
+            openExternalImage(mSelectedAttachment);
+        } else if (images.size() == 1) {
+            openExternalImage(images.get(0));
+        } else {
+            final CharSequence[] labels = new CharSequence[images.size()];
+            for (int i = 0; i < images.size(); i++) labels[i] = "Picture " + (i + 1);
+            final AlertDialog dialog = new AlertDialog.Builder(getActivity())
+                    .setTitle("Open picture").setItems(labels,
+                            (d, which) -> openExternalImage(images.get(which)))
+                    .setNegativeButton(android.R.string.cancel, null).create();
+            dialog.show();
+            com.android.messaging.ui.KeypadDialogs.menu(getActivity(), dialog);
+        }
+    }
+
+    private void openExternalImage(final MessagePartData part) {
+        final Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(part.getContentUri(), part.getContentType());
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        intent.setClipData(ClipData.newRawUri("Picture", part.getContentUri()));
+        try {
+            startActivity(intent);
+            mHost.dismissActionMode();
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            android.widget.Toast.makeText(getActivity(), "No compatible picture viewer available",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void showKeypadMessageActions() {
         final ActionMode mode = mHost.getActionMode();
         if (mode == null || mSelectedMessage == null || !isAdded()) return;
@@ -1506,10 +1553,53 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
             for (final AttachmentToSave attachment : mAttachmentsToSave) {
                 final boolean isImageOrVideo = ContentType.isImageType(attachment.contentType)
                         || ContentType.isVideoType(attachment.contentType);
-                attachment.persistedUri = UriUtil.persistContent(attachment.uri,
-                        isImageOrVideo ? appDir : downloadDir, attachment.contentType);
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    attachment.persistedUri = saveWithMediaStore(attachment);
+                } else {
+                    attachment.persistedUri = UriUtil.persistContent(attachment.uri,
+                            isImageOrVideo ? appDir : downloadDir, attachment.contentType);
+                }
            }
             return null;
+        }
+
+        private Uri saveWithMediaStore(final AttachmentToSave attachment) {
+            final android.content.ContentResolver resolver = mContext.getContentResolver();
+            final String type = attachment.contentType == null ? "application/octet-stream" : attachment.contentType;
+            final boolean image = ContentType.isImageType(type);
+            final boolean video = ContentType.isVideoType(type);
+            final String ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+            final android.content.ContentValues values = new android.content.ContentValues();
+            values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                    "Message-" + java.util.UUID.randomUUID().toString() + "." + (ext == null ? "bin" : ext));
+            values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, type);
+            values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                    (image ? Environment.DIRECTORY_PICTURES : video ? Environment.DIRECTORY_MOVIES :
+                     Environment.DIRECTORY_DOWNLOADS) + "/Messaging");
+            values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+            final Uri collection = image ? android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI :
+                    video ? android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI :
+                    android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            Uri dest = null;
+            try {
+                dest = resolver.insert(collection, values);
+                if (dest == null) return null;
+                try (java.io.InputStream in = resolver.openInputStream(attachment.uri);
+                     java.io.OutputStream out = resolver.openOutputStream(dest)) {
+                    if (in == null || out == null) throw new java.io.IOException("Cannot open attachment");
+                    final byte[] buffer = new byte[16384];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                }
+                final android.content.ContentValues complete = new android.content.ContentValues();
+                complete.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(dest, complete, null, null);
+                return dest;
+            } catch (Exception e) {
+                android.util.Log.w("BugleMedia", "Save attachment failed", e);
+                if (dest != null) try { resolver.delete(dest, null, null); } catch (Exception ignored) {}
+                return null;
+            }
         }
 
         @Override
@@ -1527,7 +1617,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
                 // Inform MediaScanner about the new file
                 final Intent scanFileIntent = new Intent(Intent.ACTION_MEDIA_SCANNER_SCAN_FILE);
                 scanFileIntent.setData(attachment.persistedUri);
-                mContext.sendBroadcast(scanFileIntent);
+                if (android.os.Build.VERSION.SDK_INT < 29) mContext.sendBroadcast(scanFileIntent);
 
                 if (ContentType.isImageType(attachment.contentType)) {
                     imageCount++;
@@ -1542,7 +1632,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
                     final String filePath = attachment.persistedUri.getPath();
                     final File file = new File(filePath);
 
-                    if (file.exists()) {
+                    if (android.os.Build.VERSION.SDK_INT < 29 && file.exists()) {
                         downloadManager.addCompletedDownload(
                                 file.getName() /* title */,
                                 mContext.getString(
