@@ -431,6 +431,17 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
         }
     }
 
+    public void keypadContacts() {
+        if (mCustomHeaderViewPager != null && mCustomHeaderViewPager.isShown()) {
+            mCustomHeaderViewPager.setCurrentItem(1);
+            mCustomHeaderViewPager.requestFocus(android.view.View.FOCUS_DOWN);
+        }
+    }
+
+    public void keypadNext() {
+        if (mRecipientTextView != null) maybeGetOrCreateConversation();
+    }
+
     private void maybeGetOrCreateConversation() {
         final ArrayList<ParticipantData> participants =
                 mRecipientTextView.getRecipientParticipantDataForConversationCreation();
