@@ -149,6 +149,10 @@
         </activity>
 
         <!-- Full-screen photo viewer -->
+        <activity android:name=".ui.KeypadMediaActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <activity
             android:name=".ui.photoviewer.BuglePhotoViewActivity"
             android:label="@string/photo_view_activity_title"
