@@ -67,6 +67,7 @@
 
     <TextView
         android:id="@+id/keypad_call_label"
+        android:visibility="gone"
         android:layout_width="match_parent"
         android:layout_height="26dp"
         android:gravity="center"
