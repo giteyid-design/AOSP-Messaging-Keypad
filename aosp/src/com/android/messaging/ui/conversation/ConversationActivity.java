@@ -70,6 +70,11 @@ public class ConversationActivity extends BugleActionBarActivity
     @Override
     public boolean dispatchKeyEvent(final android.view.KeyEvent event) {
         final int key = event.getKeyCode();
+        if (key == android.view.KeyEvent.KEYCODE_DPAD_UP &&
+                event.getAction() == android.view.KeyEvent.ACTION_DOWN && getActionMode() == null) {
+            final ConversationFragment fragment = getConversationFragment();
+            if (fragment != null && fragment.focusLatestMessageForUp()) return true;
+        }
         if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
             android.util.Log.d("SonimSoftKeys", "key=" + key + " scan=" + event.getScanCode());
         }
