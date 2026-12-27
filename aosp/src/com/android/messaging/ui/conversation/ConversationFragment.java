@@ -290,6 +290,12 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
             menu.findItem(R.id.save_attachment).setVisible(!data.getAttachments().isEmpty());
             menu.add(0, 0x534f504e, 1, "View picture / play audio")
                     .setVisible(!keypadMediaAttachments(data).isEmpty());
+            final List<String> links = keypadMessageTargets(data, false);
+            final List<String> numbers = keypadMessageTargets(data, true);
+            if (!links.isEmpty()) menu.add(0, 0x534f4c4b, 0,
+                    links.size() == 1 ? "Open link" : "Open link (" + links.size() + ")");
+            if (!numbers.isEmpty()) menu.add(0, 0x534f444c, 0,
+                    numbers.size() == 1 ? "Dial number" : "Dial number (" + numbers.size() + ")");
             menu.findItem(R.id.forward_message_menu).setVisible(data.getCanForwardMessage());
 
             // TODO: We may want to support copying attachments in the future, but it's
@@ -310,6 +316,12 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
             final ConversationMessageData data = mSelectedMessage.getData();
             final String messageId = data.getMessageId();
             switch (menuItem.getItemId()) {
+                case 0x534f4c4b:
+                    keypadChooseMessageTarget(data, false);
+                    return true;
+                case 0x534f444c:
+                    keypadChooseMessageTarget(data, true);
+                    return true;
                 case 0x534f504e:
                     keypadOpenImage(data);
                     return true;
@@ -696,6 +708,71 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
 
     // Use the existing action mode callbacks and visibility rules, but present a
     // vertical menu that is usable on a small screen with a physical D-pad.
+    // Reuse Android's link detection, excluding numbers embedded inside web URLs.
+    private List<String> keypadMessageTargets(final ConversationMessageData data,
+            final boolean phone) {
+        final java.util.LinkedHashSet<String> targets = new java.util.LinkedHashSet<>();
+        if (data == null || TextUtils.isEmpty(data.getText())) return new ArrayList<>(targets);
+        final android.text.SpannableString text = new android.text.SpannableString(data.getText());
+        android.text.util.Linkify.addLinks(text, android.text.util.Linkify.WEB_URLS
+                | android.text.util.Linkify.PHONE_NUMBERS
+                | android.text.util.Linkify.EMAIL_ADDRESSES);
+        final android.text.style.URLSpan[] spans = text.getSpans(0, text.length(),
+                android.text.style.URLSpan.class);
+        java.util.Arrays.sort(spans, (first, second) ->
+                Integer.compare(text.getSpanStart(first), text.getSpanStart(second)));
+        for (final android.text.style.URLSpan span : spans) {
+            final String url = span.getURL();
+            if (url == null) continue;
+            final String scheme = Uri.parse(url).getScheme();
+            if (phone && "tel".equalsIgnoreCase(scheme)) {
+                final String number = android.telephony.PhoneNumberUtils.normalizeNumber(
+                        Uri.parse(url).getSchemeSpecificPart());
+                if (!TextUtils.isEmpty(number)) targets.add(number);
+            } else if (!phone && ("http".equalsIgnoreCase(scheme)
+                    || "https".equalsIgnoreCase(scheme))) {
+                targets.add(url);
+            }
+        }
+        return new ArrayList<>(targets);
+    }
+
+    private void keypadChooseMessageTarget(final ConversationMessageData data,
+            final boolean phone) {
+        final List<String> targets = keypadMessageTargets(data, phone);
+        if (targets.isEmpty() || !isAdded()) return;
+        if (targets.size() == 1) {
+            keypadLaunchMessageTarget(targets.get(0), phone);
+            return;
+        }
+        final AlertDialog dialog = new AlertDialog.Builder(getActivity())
+                .setTitle(phone ? "Choose phone number" : "Choose link")
+                .setItems(targets.toArray(new CharSequence[0]),
+                        (d, which) -> keypadLaunchMessageTarget(targets.get(which), phone))
+                .setNegativeButton(android.R.string.cancel, null).create();
+        dialog.show();
+        com.android.messaging.ui.KeypadDialogs.menu(getActivity(), dialog);
+        dialog.getListView().setFocusableInTouchMode(true);
+        dialog.getListView().requestFocus();
+        dialog.getListView().setSelection(0);
+    }
+
+    private void keypadLaunchMessageTarget(final String target, final boolean phone) {
+        if (!isAdded()) return;
+        final Intent intent = phone
+                ? new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", target, null))
+                : new Intent(Intent.ACTION_VIEW, Uri.parse(target));
+        if (!phone) intent.addCategory(Intent.CATEGORY_BROWSABLE);
+        try {
+            startActivity(intent);
+            mHost.dismissActionMode();
+        } catch (android.content.ActivityNotFoundException | SecurityException e) {
+            android.widget.Toast.makeText(getActivity(),
+                    phone ? "Phone app unavailable" : "Browser unavailable",
+                    android.widget.Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private List<MessagePartData> keypadMediaAttachments(final ConversationMessageData data) {
         final List<MessagePartData> images = new ArrayList<>();
         for (final MessagePartData part : data.getAttachments()) {
