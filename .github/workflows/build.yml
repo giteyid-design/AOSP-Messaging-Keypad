@@ -67,6 +67,26 @@ jobs:
       - name: Compile
         working-directory: port
         run: gradle --no-daemon assembleDebug --stacktrace
+      - name: Sign APK with persistent key
+        env:
+          APK_KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          APK_KEYSTORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$APK_KEYSTORE_BASE64" ] || [ -z "$APK_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Configure APK_KEYSTORE_BASE64 and APK_KEYSTORE_PASSWORD in repository Actions secrets."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/messaging-signing.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$APK_KEYSTORE_BASE64" | base64 --decode > "$key"
+          apk="$(find port/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk"
+          signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-type PKCS12 --ks-key-alias messaging --ks-pass env:APK_KEYSTORE_PASSWORD --key-pass env:APK_KEYSTORE_PASSWORD --out "$RUNNER_TEMP/signed.apk" "$apk"
+          "$signer" verify --verbose --print-certs "$RUNNER_TEMP/signed.apk"
+          mv "$RUNNER_TEMP/signed.apk" "$apk"
       - uses: actions/upload-artifact@v4
         with:
           name: keypad-messaging-debug
