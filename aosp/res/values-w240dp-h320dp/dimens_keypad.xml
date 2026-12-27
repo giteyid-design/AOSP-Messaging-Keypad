@@ -24,7 +24,7 @@
     <dimen name="fab_left_right_margin">4dp</dimen>
     <dimen name="settings_list_item_height">40dp</dimen>
     <dimen name="video_message_min_size">120dp</dimen>
-    <dimen name="multiple_attachment_preview_width">200dp</dimen>
+    <dimen name="multiple_attachment_preview_width">112dp</dimen>
     <dimen name="gallery_image_cell_size">76dp</dimen>
     <dimen name="mediapicker_default_chooser_height">130dp</dimen>
     <dimen name="list_empty_text_left_right_margin">12dp</dimen>
