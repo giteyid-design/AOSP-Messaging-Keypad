@@ -290,7 +290,7 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
         mViewPager.setAdapter(mPagerAdapter);
         final boolean isTouchExplorationEnabled = AccessibilityUtil.isTouchExplorationEnabled(
                 getActivity());
-        mMediaPickerPanel.setFullScreenOnly(isTouchExplorationEnabled);
+        mMediaPickerPanel.setFullScreenOnly(isTouchExplorationEnabled || getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density <= 320);
         mMediaPickerPanel.setExpanded(mOpen, true, mEnabledChoosers.indexOf(mSelectedChooser));
         if (mOpen) focusTabsAfterLayout();
         return mMediaPickerPanel;
@@ -306,21 +306,96 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
     }
 
     private void focusChooserContent() {
-        if (mViewPager == null) return;
-        int[] targets = { R.id.record_button, R.id.gallery_grid_view,
-                R.id.camera_capture_button, R.id.camera_swap_mode_button };
+        if (mSelectedChooser == null || !mOpen) return;
+        int[] targets = mSelectedChooser instanceof GalleryMediaChooser
+                ? new int[]{R.id.gallery_grid_view}
+                : mSelectedChooser instanceof CameraMediaChooser
+                ? new int[]{R.id.camera_capture_button, R.id.camera_swap_mode_button,
+                    R.id.camera_swapCamera_button, R.id.camera_cancel_button}
+                : new int[]{R.id.record_button};
         for (int id : targets) {
-            View target = mViewPager.findViewById(id);
+            View target = keypadView(id);
             if (target != null && target.isShown() && target.isEnabled()) {
-                // The pager may retain adjacent pages; only focus the current page.
-                View page = target;
-                while (page.getParent() instanceof View && page.getParent() != mViewPager) {
-                    page = (View) page.getParent();
-                }
-                if (Math.abs(page.getLeft() - mViewPager.getScrollX()) > 2) continue;
+                target.setFocusable(true);
+                target.setFocusableInTouchMode(true);
                 if (target.requestFocus()) return;
             }
         }
+    }
+
+    private boolean keypadTabsFocused() {
+        return mTabStrip != null && mTabStrip.hasFocus();
+    }
+
+    private void keypadFocusTab() {
+        if (mSelectedChooser != null && mSelectedChooser.getTabButton() != null)
+            mSelectedChooser.getTabButton().requestFocus();
+    }
+
+    private void keypadSwitchTab(int direction) {
+        final int index = mEnabledChoosers.indexOf(mSelectedChooser);
+        final int next = index + (UiUtils.isRtlMode() ? -direction : direction);
+        if (next >= 0 && next < mEnabledChoosers.size()) {
+            if (CameraManager.get().isRecording()) return;
+            final AudioRecordView audio = keypadAudioView();
+            if (audio != null && audio.keypadRecording()) return;
+            selectChooser(mEnabledChoosers.get(next));
+        }
+        keypadFocusTab();
+    }
+
+    public boolean keypadDispatch(final KeyEvent event) {
+        if (!mOpen) return false;
+        final int key = event.getKeyCode();
+        final boolean arrow = key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_RIGHT;
+        final boolean ok = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+                || key == KeyEvent.KEYCODE_NUMPAD_ENTER;
+        if (!arrow && !ok) return false;
+        if (ok) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                if (keypadTabsFocused()) focusChooserContent();
+                else if (mSelectedChooser instanceof CameraMediaChooser) {
+                    final View focused = getActivity().getCurrentFocus();
+                    if (focused != null && focused.isShown() && focused.isEnabled()
+                            && (focused.getId() == R.id.camera_swapCamera_button
+                            || focused.getId() == R.id.camera_swap_mode_button
+                            || focused.getId() == R.id.camera_capture_button
+                            || focused.getId() == R.id.camera_cancel_button)) focused.performClick();
+                    else keypadAction(1);
+                } else keypadAction(1);
+            }
+            return true;
+        }
+        if (event.getAction() != KeyEvent.ACTION_DOWN) return true;
+        if (keypadTabsFocused()) {
+            if (key == KeyEvent.KEYCODE_DPAD_LEFT) keypadSwitchTab(-1);
+            else if (key == KeyEvent.KEYCODE_DPAD_RIGHT) keypadSwitchTab(1);
+            else focusChooserContent();
+            return true;
+        }
+        if (mSelectedChooser instanceof GalleryMediaChooser) {
+            final GalleryGridView grid = keypadView(R.id.gallery_grid_view);
+            if (grid == null || !grid.hasFocus()) { focusChooserContent(); return true; }
+            if (!grid.keypadMove(key)) keypadFocusTab();
+            return true;
+        }
+        if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
+            keypadFocusTab();
+            return true;
+        }
+        if (mSelectedChooser instanceof CameraMediaChooser) {
+            final int[] ids = {R.id.camera_swapCamera_button, R.id.camera_swap_mode_button,
+                    R.id.camera_capture_button, R.id.camera_cancel_button};
+            final java.util.ArrayList<View> controls = new java.util.ArrayList<>();
+            for (int id : ids) {
+                View v = keypadView(id);
+                if (v != null && v.isShown() && v.isEnabled()) controls.add(v);
+            }
+            int pos = controls.indexOf(getActivity().getCurrentFocus());
+            int next = pos < 0 ? 0 : pos + (key == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+            if (next >= 0 && next < controls.size()) controls.get(next).requestFocus();
+        }
+        return true;
     }
 
     @Override
@@ -447,7 +522,7 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
         }
 
         if (mMediaPickerPanel != null) {
-            mMediaPickerPanel.setFullScreenOnly(isTouchExplorationEnabled);
+            mMediaPickerPanel.setFullScreenOnly(isTouchExplorationEnabled || getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density <= 320);
             mMediaPickerPanel.setExpanded(true, animate,
                     mEnabledChoosers.indexOf(mSelectedChooser));
             focusTabsAfterLayout();
@@ -456,7 +531,7 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
 
     /** @return True if the media picker is open */
     private <T extends View> T keypadView(final int id) {
-        return mViewPager == null ? null : mViewPager.findViewById(id);
+        return mSelectedChooser == null ? null : mSelectedChooser.keypadFindView(id);
     }
 
     private AudioRecordView keypadAudioView() {
@@ -469,10 +544,11 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
     }
 
     public String[] keypadLabels() {
+        if (keypadTabsFocused()) return new String[]{"Back", "Open", " "};
         if (mSelectedChooser instanceof GalleryMediaChooser) {
             final GalleryGridView grid = keypadView(R.id.gallery_grid_view);
-            return new String[]{grid != null && grid.getSelectionCount() > 0 ? " " : "Multi-select",
-                    "Select", "Done"};
+            return new String[]{grid != null && grid.getSelectionCount() > 0 ? " " : grid != null && grid.isMultiSelectEnabled() ? "Single" : "Multi-select",
+                    "Select", grid != null && grid.getSelectionCount() > 0 ? "Done" : "Back"};
         }
         if (mSelectedChooser instanceof CameraMediaChooser) {
             return new String[]{"Switch", CameraManager.get().isRecording() ? "Stop" : "Capture", "Cancel"};
@@ -485,6 +561,11 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
     }
 
     public void keypadAction(final int slot) {
+        if (keypadTabsFocused()) {
+            if (slot == 0) dismiss(true);
+            if (slot == 1) focusChooserContent();
+            return;
+        }
         if (mSelectedChooser instanceof GalleryMediaChooser) {
             final GalleryGridView grid = keypadView(R.id.gallery_grid_view);
             if (grid == null) return;
@@ -626,7 +707,7 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
 
         final int chooserIndex = mEnabledChoosers.indexOf(mSelectedChooser);
         if (mViewPager != null) {
-            mViewPager.setCurrentItem(chooserIndex, true /* smoothScroll */);
+            mViewPager.setCurrentItem(chooserIndex, false /* smoothScroll */);
         }
 
         if (isFullScreen()) {
