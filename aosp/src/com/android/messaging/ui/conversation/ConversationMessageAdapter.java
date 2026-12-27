@@ -121,6 +121,22 @@ public class ConversationMessageAdapter extends
                     return true;
                 }
                 if (event.getAction() == android.view.KeyEvent.ACTION_DOWN &&
+                        (code == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+                         code == android.view.KeyEvent.KEYCODE_DPAD_DOWN) &&
+                        v.getParent() instanceof RecyclerView) {
+                    final RecyclerView list = (RecyclerView) v.getParent();
+                    final boolean up = code == android.view.KeyEvent.KEYCODE_DPAD_UP;
+                    final int top = list.getPaddingTop();
+                    final int bottom = list.getHeight() - list.getPaddingBottom();
+                    final int hidden = up ? top - v.getTop() : v.getBottom() - bottom;
+                    if (hidden > 0 && list.canScrollVertically(up ? -1 : 1)) {
+                        final int step = Math.max(1, Math.round(40 *
+                                list.getResources().getDisplayMetrics().density));
+                        list.scrollBy(0, (up ? -1 : 1) * Math.min(step, hidden));
+                        return true;
+                    }
+                }
+                if (event.getAction() == android.view.KeyEvent.ACTION_DOWN &&
                         code == android.view.KeyEvent.KEYCODE_DPAD_DOWN &&
                         getAdapterPosition() != RecyclerView.NO_POSITION) {
                     RecyclerView list = (RecyclerView) v.getParent();
