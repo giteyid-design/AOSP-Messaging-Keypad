@@ -80,6 +80,10 @@ abstract class MediaChooser extends BasePagerViewHolder
         }
     }
 
+    <T extends View> T keypadFindView(final int id) {
+        return mView == null ? null : mView.findViewById(id);
+    }
+
     ImageButton getTabButton() {
         return mTabButton;
     }
