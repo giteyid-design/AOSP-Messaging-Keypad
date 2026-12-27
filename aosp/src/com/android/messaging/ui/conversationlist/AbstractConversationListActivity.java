@@ -344,6 +344,7 @@ public abstract class AbstractConversationListActivity  extends BugleActionBarAc
             if (getActionMode() == mode) exitMultiSelectState();
         });
         dialog.show();
+        com.android.messaging.ui.KeypadDialogs.menu(this, dialog);
         dialog.getListView().setFocusableInTouchMode(true);
         dialog.getListView().requestFocus();
         dialog.getListView().setSelection(0);
