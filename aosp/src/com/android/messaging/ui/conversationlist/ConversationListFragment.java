@@ -91,7 +91,7 @@ public class ConversationListFragment extends Fragment implements ConversationLi
 
     private ConversationListFragmentHost mHost;
     private RecyclerView mRecyclerView;
-    private ImageView mStartNewConversationButton;
+    private View mStartNewConversationButton;
     private ListEmptyView mEmptyListMessageView;
     private ConversationListAdapter mAdapter;
 
@@ -219,8 +219,11 @@ public class ConversationListFragment extends Fragment implements ConversationLi
             mListState = savedInstanceState.getParcelable(SAVED_INSTANCE_STATE_LIST_VIEW_STATE_KEY);
         }
 
-        mStartNewConversationButton = (ImageView) rootView.findViewById(
+        mStartNewConversationButton = rootView.findViewById(
                 R.id.start_new_conversation_button);
+        final View menuLabel = rootView.findViewById(R.id.keypad_menu_label);
+        menuLabel.setOnClickListener(v -> getActivity().openOptionsMenu());
+        if (mForwardMessageMode) menuLabel.setVisibility(View.INVISIBLE);
         if (mArchiveMode) {
             mStartNewConversationButton.setVisibility(View.GONE);
         } else {
