@@ -148,6 +148,10 @@ public class ConversationActivity extends BugleActionBarActivity
         final ConversationFragment fragment = getConversationFragment();
         final com.android.messaging.ui.mediapicker.MediaPicker picker =
                 fragment != null && fragment.isBound() ? fragment.getMediaPicker() : null;
+        if (picker != null && picker.isOpen() && picker.keypadDispatch(event)) {
+            updateNativeSoftkeys(true);
+            return true;
+        }
         final boolean reading = fragment != null && fragment.isBound() &&
                 !fragment.keypadIsComposing() && (picker == null || !picker.isOpen()) &&
                 (mUiState == null || !mUiState.shouldShowContactPickerFragment()) && getActionMode() == null;
