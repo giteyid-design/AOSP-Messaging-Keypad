@@ -69,6 +69,15 @@ public class ConversationActivity extends BugleActionBarActivity
         }
     };
 
+    @Override
+    protected boolean useKeypadOnlyMenu() {
+        if (mUiState == null || mUiState.shouldShowContactPickerFragment()) return false;
+        final ConversationFragment fragment = getConversationFragment();
+        if (fragment == null || !fragment.isBound()) return false;
+        final com.android.messaging.ui.mediapicker.MediaPicker picker = fragment.getMediaPicker();
+        return picker == null || !picker.isOpen();
+    }
+
     private String[] keypadLabels() {
         final ConversationFragment fragment = getConversationFragment();
         if (fragment != null && fragment.isBound()) {
@@ -81,7 +90,7 @@ public class ConversationActivity extends BugleActionBarActivity
                     ? "Select" : "Contacts", "Next"};
         }
         if (fragment == null || !fragment.isBound()) return new String[]{"Menu", " ", " "};
-        if (getActionMode() != null) return new String[]{"Cancel", " ", " "};
+        if (getActionMode() != null) return new String[]{"Cancel", " ", "Options"};
         final String call = fragment.keypadCanCall() ? "Call" : " ";
         if (fragment.keypadIsComposing())
             return new String[]{"Attach", call, fragment.keypadCanSend() ? "Send" : " "};
@@ -91,6 +100,7 @@ public class ConversationActivity extends BugleActionBarActivity
     private void updateNativeSoftkeys(final boolean show) {
         final String[] labels = show ? keypadLabels() : new String[]{" ", " ", " "};
         final String signature = java.util.Arrays.toString(labels);
+        refreshKeypadMenuVisibility();
         if (signature.equals(mLastSoftkeys)) return;
         mLastSoftkeys = signature;
         final android.content.Intent intent = new android.content.Intent("android.intent.action.CHANGE_NAV_BAR");
@@ -115,6 +125,7 @@ public class ConversationActivity extends BugleActionBarActivity
         }
         if (getActionMode() != null) {
             if (slot == 0) dismissActionMode();
+            if (slot == 2 && fragment != null) fragment.showKeypadMessageActions();
             return;
         }
         if (fragment == null || !fragment.isBound()) return;
