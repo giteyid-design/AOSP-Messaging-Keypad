@@ -143,6 +143,14 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
         final View view = inflater.inflate(R.layout.contact_picker_fragment, container, false);
         mRecipientTextView = (ContactRecipientAutoCompleteView)
                 view.findViewById(R.id.recipient_text_view);
+        mRecipientTextView.setOnKeyListener((v, code, event) -> {
+            if (code == android.view.KeyEvent.KEYCODE_DPAD_DOWN &&
+                    event.getAction() == android.view.KeyEvent.ACTION_DOWN &&
+                    !mRecipientTextView.isPopupShowing()) {
+                return keypadFocusContactList();
+            }
+            return false;
+        });
         mRecipientTextView.setThreshold(0);
         mRecipientTextView.setDropDownAnchor(R.id.compose_contact_divider);
 
@@ -431,15 +439,37 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
         }
     }
 
+    private boolean keypadFocusContactList() {
+        if (mCustomHeaderViewPager == null || !mCustomHeaderViewPager.isShown()) return false;
+        if (mCustomHeaderViewPager.getSelectedItemPosition() == 0 &&
+                mFrequentContactsListViewHolder.keypadFocusContacts()) return true;
+        mCustomHeaderViewPager.setCurrentItem(1);
+        if (!mAllContactsListViewHolder.keypadFocusContacts()) {
+            mCustomHeaderViewPager.postDelayed(() -> {
+                if (isAdded()) mAllContactsListViewHolder.keypadFocusContacts();
+            }, 250);
+        }
+        return true;
+    }
+
+    public boolean keypadContactListFocused() {
+        return (mAllContactsListViewHolder != null && mAllContactsListViewHolder.keypadHasFocus())
+                || (mFrequentContactsListViewHolder != null && mFrequentContactsListViewHolder.keypadHasFocus());
+    }
+
     public void keypadContacts() {
-        if (mCustomHeaderViewPager != null && mCustomHeaderViewPager.isShown()) {
-            mCustomHeaderViewPager.setCurrentItem(1);
-            mCustomHeaderViewPager.requestFocus(android.view.View.FOCUS_DOWN);
+        if (mAllContactsListViewHolder != null && mAllContactsListViewHolder.keypadHasFocus()) {
+            mAllContactsListViewHolder.keypadSelectContact();
+        } else if (mFrequentContactsListViewHolder != null && mFrequentContactsListViewHolder.keypadHasFocus()) {
+            mFrequentContactsListViewHolder.keypadSelectContact();
+        } else {
+            keypadFocusContactList();
         }
     }
 
     public void keypadNext() {
-        if (mRecipientTextView != null) maybeGetOrCreateConversation();
+        if (keypadContactListFocused()) keypadContacts();
+        else if (mRecipientTextView != null) maybeGetOrCreateConversation();
     }
 
     private void maybeGetOrCreateConversation() {
