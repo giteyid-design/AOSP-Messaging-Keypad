@@ -41,7 +41,7 @@ public class ConversationListActivity extends AbstractConversationListActivity {
     private void updateNativeSoftkeys(final boolean show) {
         final android.content.Intent intent = new android.content.Intent("android.intent.action.CHANGE_NAV_BAR");
         intent.putExtra("left", show ? (isInConversationListSelectMode() ? "Cancel" : "Menu") : " ");
-        intent.putExtra("center", show ? (isInConversationListSelectMode() ? "Select" : "Multi-select") : " ");
+        intent.putExtra("center", show ? (isInConversationListSelectMode() ? "Select" : " ") : " ");
         intent.putExtra("right", show ? (isInConversationListSelectMode() ? "Done" : "New message") : " ");
         sendBroadcast(intent);
     }
@@ -60,7 +60,6 @@ public class ConversationListActivity extends AbstractConversationListActivity {
                     if (row != null) showKeypadConversationActions(row);
                 } else if (row instanceof ConversationListItemView) {
                     if (isInConversationListSelectMode()) row.performClick();
-                    else row.performLongClick();
                 }
                 updateNativeSoftkeys(true);
             }
@@ -157,6 +156,8 @@ public class ConversationListActivity extends AbstractConversationListActivity {
             return true;
         }
         getMenuInflater().inflate(R.menu.conversation_list_fragment_menu, menu);
+        menu.add(0, 0x534f4d53, 50, "Multi-select")
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         menu.add(0, 0x534f4e49, 100, "Test front display")
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         final MenuItem item = menu.findItem(R.id.action_debug_options);
@@ -169,6 +170,11 @@ public class ConversationListActivity extends AbstractConversationListActivity {
 
     @Override
     public boolean onOptionsItemSelected(final MenuItem menuItem) {
+        if (menuItem.getItemId() == 0x534f4d53) {
+            startMultiSelectActionMode();
+            updateNativeSoftkeys(true);
+            return true;
+        }
         if (menuItem.getItemId() == 0x534f4e49) {
             startCoverTest();
             return true;
