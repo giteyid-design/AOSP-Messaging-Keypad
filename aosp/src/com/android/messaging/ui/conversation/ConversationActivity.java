@@ -75,8 +75,11 @@ public class ConversationActivity extends BugleActionBarActivity
             final com.android.messaging.ui.mediapicker.MediaPicker picker = fragment.getMediaPicker();
             if (picker != null && picker.isOpen()) return picker.keypadLabels();
         }
-        if (mUiState != null && mUiState.shouldShowContactPickerFragment())
-            return new String[]{"Menu", "Contacts", "Next"};
+        if (mUiState != null && mUiState.shouldShowContactPickerFragment()) {
+            final ContactPickerFragment contact = getContactPicker();
+            return new String[]{"Menu", contact != null && contact.keypadContactListFocused()
+                    ? "Select" : "Contacts", "Next"};
+        }
         if (fragment == null || !fragment.isBound()) return new String[]{"Menu", " ", " "};
         if (getActionMode() != null) return new String[]{"Cancel", " ", " "};
         final String call = fragment.keypadCanCall() ? "Call" : " ";
@@ -142,7 +145,8 @@ public class ConversationActivity extends BugleActionBarActivity
             if (event.getRepeatCount() == 12) fragment.keypadNewest();
             return true;
         }
-        if (key == android.view.KeyEvent.KEYCODE_DPAD_UP &&
+        if ((mUiState == null || !mUiState.shouldShowContactPickerFragment()) &&
+                key == android.view.KeyEvent.KEYCODE_DPAD_UP &&
                 action == android.view.KeyEvent.ACTION_DOWN && getActionMode() == null &&
                 (picker == null || !picker.isOpen())) {
             if (fragment != null && fragment.focusLatestMessageForUp()) return true;
