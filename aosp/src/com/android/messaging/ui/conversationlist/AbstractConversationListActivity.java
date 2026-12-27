@@ -315,7 +315,8 @@ public abstract class AbstractConversationListActivity  extends BugleActionBarAc
         }
         final MultiSelectActionModeCallback callback =
                 (MultiSelectActionModeCallback) getActionModeCallback();
-        final Menu menu = new PopupMenu(this, anchor).getMenu();
+        final View safeAnchor = anchor != null ? anchor : getWindow().getDecorView();
+        final Menu menu = new PopupMenu(this, safeAnchor).getMenu();
         callback.onCreateActionMode(mode, menu);
         final ArrayList<MenuItem> actions = new ArrayList<>();
         final ArrayList<CharSequence> labels = new ArrayList<>();
@@ -334,15 +335,10 @@ public abstract class AbstractConversationListActivity  extends BugleActionBarAc
                     if (which < actions.size()) {
                         callback.onActionItemClicked(mode, actions.get(which));
                     } else {
-                        anchor.requestFocus();
+                        if (anchor != null) anchor.requestFocus();
                     }
                 })
-                .setNegativeButton(android.R.string.cancel, (d, which) -> {
-                    if (getActionMode() == mode) exitMultiSelectState();
-                }).create();
-        dialog.setOnCancelListener(d -> {
-            if (getActionMode() == mode) exitMultiSelectState();
-        });
+                .setNegativeButton(android.R.string.cancel, null).create();
         dialog.show();
         com.android.messaging.ui.KeypadDialogs.menu(this, dialog);
         dialog.getListView().setFocusableInTouchMode(true);
