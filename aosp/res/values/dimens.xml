@@ -16,36 +16,36 @@
 -->
 <resources>
 
-    <dimen name="action_bar_height">32dp</dimen>
+    <dimen name="action_bar_height">30dp</dimen>
     <dimen name="action_bar_elevation">0dp</dimen>
-    <dimen name="action_bar_text_size">16sp</dimen>
-    <dimen name="conversation_message_text_size">14sp</dimen>
+    <dimen name="action_bar_text_size">14sp</dimen>
+    <dimen name="conversation_message_text_size">13sp</dimen>
     <dimen name="conversation_status_text_size">10sp</dimen>
     <dimen name="conversation_title_text_size">12sp</dimen>
     <dimen name="conversation_info_text_size">12sp</dimen>
-    <dimen name="conversation_compose_send_text_size">16sp</dimen>
+    <dimen name="conversation_compose_send_text_size">13sp</dimen>
     <dimen name="contact_icon_view_normal_size">42dp</dimen>
     <dimen name="contact_icon_view_large_size">56dp</dimen>
     <dimen name="contact_icon_view_small_size">12dp</dimen>
-    <dimen name="conversation_list_item_view_padding">4dp</dimen>
+    <dimen name="conversation_list_item_view_padding">3dp</dimen>
     <dimen name="conversation_list_first_item_extra_padding">0dp</dimen>
-    <dimen name="conversation_list_image_preview_corner_radius">3dp</dimen>
-    <dimen name="conversation_list_image_preview_size">56dp</dimen>
-    <dimen name="conversation_list_contact_icon_size">32dp</dimen>
-    <dimen name="conversation_message_contact_icon_size">24dp</dimen>
+    <dimen name="conversation_list_image_preview_corner_radius">8dp</dimen>
+    <dimen name="conversation_list_image_preview_size">38dp</dimen>
+    <dimen name="conversation_list_contact_icon_size">28dp</dimen>
+    <dimen name="conversation_message_contact_icon_size">22dp</dimen>
     <dimen name="conversation_message_photo_min_size">96dp</dimen>
     <dimen name="conversation_list_notification_bell_padding">4dp</dimen>
     <dimen name="conversation_list_empty_text_bottom_margin">30dp</dimen>
     <dimen name="blocked_participant_list_item_view_padding">16dp</dimen>
 
-    <dimen name="message_bubble_arrow_width">9dp</dimen>
-    <dimen name="message_text_bottom_padding">5dp</dimen>
-    <dimen name="message_text_top_padding">5dp</dimen>
-    <dimen name="message_text_left_right_padding">6dp</dimen>
-    <dimen name="message_padding_default">6dp</dimen>
+    <dimen name="message_bubble_arrow_width">0dp</dimen>
+    <dimen name="message_text_bottom_padding">4dp</dimen>
+    <dimen name="message_text_top_padding">4dp</dimen>
+    <dimen name="message_text_left_right_padding">7dp</dimen>
+    <dimen name="message_padding_default">4dp</dimen>
     <dimen name="message_padding_same_author">2dp</dimen>
-    <dimen name="message_metadata_top_padding">4dp</dimen>
-    <dimen name="message_audio_attachment_padding">12dp</dimen>
+    <dimen name="message_metadata_top_padding">2dp</dimen>
+    <dimen name="message_audio_attachment_padding">6dp</dimen>
 
     <dimen name="mediapicker_default_chooser_height">130dp</dimen>
     <dimen name="compose_message_contacts_container_margin">4dp</dimen>
@@ -53,7 +53,7 @@
     <dimen name="compose_message_chip_height">36dp</dimen>
     <dimen name="compose_message_chip_padding">3dp</dimen>
     <dimen name="compose_message_fields_horizontal_margin">4dp</dimen>
-    <dimen name="compose_message_font_size">14sp</dimen>
+    <dimen name="compose_message_font_size">13sp</dimen>
     <dimen name="compose_message_attachment_padding_sides">20dp</dimen>
     <dimen name="compose_message_attachment_padding_topBottom">10dp</dimen>
     <dimen name="compose_message_chips_view_max_height">133dp</dimen>
@@ -72,11 +72,11 @@
     <dimen name="notification_wearable_image_width">240dp</dimen>
 
     <!-- Contact Picker related dimensions. -->
-    <dimen name="contact_list_text_size">14sp</dimen>
-    <dimen name="contact_list_detail_text_size">14sp</dimen>
+    <dimen name="contact_list_text_size">13sp</dimen>
+    <dimen name="contact_list_detail_text_size">11sp</dimen>
     <dimen name="contact_list_icon_size">28dp</dimen>
-    <dimen name="recipient_edit_text_size">14sp</dimen>
-    <dimen name="pager_tab_header_text_size">14sp</dimen>
+    <dimen name="recipient_edit_text_size">13sp</dimen>
+    <dimen name="pager_tab_header_text_size">12sp</dimen>
     <dimen name="pager_tab_underline_selected">2dp</dimen>
     <dimen name="contact_list_alphabet_header_text_size">26dp</dimen>
 
@@ -102,7 +102,7 @@
     <dimen name="audio_progress_bar_height">6dp</dimen>
     <!-- Videos in the message list view should at least be this big in the smallest dimension -->
     <dimen name="video_message_min_size">120dp</dimen>
-    <dimen name="attachment_rounded_corner_radius">3dp</dimen>
+    <dimen name="attachment_rounded_corner_radius">8dp</dimen>
     <dimen name="progress_indicator_default_stroke_width">2dp</dimen>
     <dimen name="progress_indicator_default_radius">12dp</dimen>
     <dimen name="participant_list_text_size">18sp</dimen>
@@ -159,7 +159,7 @@
     <dimen name="focus_outer_stroke">3dp</dimen>
     <dimen name="focus_inner_stroke">2dp</dimen>
 
-    <dimen name="conversation_bubble_width_snap">20dp</dimen>
+    <dimen name="conversation_bubble_width_snap">4dp</dimen>
 
     <!-- Widget -->
     <dimen name="widget_margin">8dp</dimen>
