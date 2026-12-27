@@ -191,6 +191,25 @@ public class AudioRecordView extends FrameLayout implements
         stopRecording();
     }
 
+    public boolean keypadRecording() {
+        return mCurrentMode != MODE_IDLE;
+    }
+
+    public void keypadRecordToggle() {
+        if (mCurrentMode == MODE_IDLE) onRecordButtonTouchDown();
+        else if (mCurrentMode == MODE_STARTING || mCurrentMode == MODE_RECORDING)
+            onRecordButtonTouchUp();
+    }
+
+    public void keypadCancelRecording() {
+        setMode(MODE_IDLE);
+        final Uri uri = stopRecording();
+        if (uri != null) {
+            SafeAsyncTask.executeOnThreadPool(() ->
+                    Factory.get().getApplicationContext().getContentResolver().delete(uri, null, null));
+        }
+    }
+
     private boolean isRecording() {
         return mMediaRecorder.isRecording() && mCurrentMode == MODE_RECORDING;
     }
@@ -309,7 +328,7 @@ public class AudioRecordView extends FrameLayout implements
             ThreadUtil.getMainThreadHandler().postDelayed(new Runnable() {
                 @Override
                 public void run() {
-                    onFinishedRecording();
+                    if (mCurrentMode == MODE_STOPPING) onFinishedRecording();
                 }
             }, AUDIO_RECORD_ENDING_BUFFER_MILLIS);
         } else {
