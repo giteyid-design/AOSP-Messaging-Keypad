@@ -748,7 +748,7 @@ public class ComposeMessageView extends LinearLayout
                     mMessageBodySize.setVisibility(View.VISIBLE);
                 }
             } else {
-                mMessageBodySize.setVisibility(View.INVISIBLE);
+                mMessageBodySize.setVisibility(View.GONE);
             }
         } else { // SMS case
             // Update the SMS text counter.
@@ -767,7 +767,7 @@ public class ComposeMessageView extends LinearLayout
                 mMessageBodySize.setText(counterText);
                 mMessageBodySize.setVisibility(View.VISIBLE);
             } else {
-                mMessageBodySize.setVisibility(View.INVISIBLE);
+                mMessageBodySize.setVisibility(View.GONE);
             }
         }
 
@@ -785,7 +785,7 @@ public class ComposeMessageView extends LinearLayout
                     // the send button.
                     UiUtils.revealOrHideViewWithAnimation(mSelfSendIcon, GONE, null);
                 }
-                mMmsIndicator.setVisibility(draftMessageData.getIsMms() ? VISIBLE : INVISIBLE);
+                mMmsIndicator.setVisibility(draftMessageData.getIsMms() ? VISIBLE : GONE);
                 sendWidgetMode = SEND_WIDGET_MODE_SEND_BUTTON;
             } else {
                 mSelfSendIcon.setImageResourceUri(selfSendButtonUri);
@@ -793,7 +793,7 @@ public class ComposeMessageView extends LinearLayout
                     UiUtils.revealOrHideViewWithAnimation(mSelfSendIcon, VISIBLE, null);
                 }
                 UiUtils.revealOrHideViewWithAnimation(mSendButton, GONE, null);
-                mMmsIndicator.setVisibility(INVISIBLE);
+                mMmsIndicator.setVisibility(GONE);
                 if (shouldShowSimSelector(mConversationDataModel.getData())) {
                     sendWidgetMode = SEND_WIDGET_MODE_SIM_SELECTOR;
                 }
