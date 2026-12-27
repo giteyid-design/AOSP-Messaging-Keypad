@@ -288,8 +288,8 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
             // ShareActionProvider does not work with ActionMode. So we use a normal menu item.
             menu.findItem(R.id.share_message_menu).setVisible(data.getCanForwardMessage());
             menu.findItem(R.id.save_attachment).setVisible(!data.getAttachments().isEmpty());
-            menu.add(0, 0x534f504e, 1, "Open in default viewer")
-                    .setVisible(!keypadImageAttachments(data).isEmpty());
+            menu.add(0, 0x534f504e, 1, "View picture / play audio")
+                    .setVisible(!keypadMediaAttachments(data).isEmpty());
             menu.findItem(R.id.forward_message_menu).setVisible(data.getCanForwardMessage());
 
             // TODO: We may want to support copying attachments in the future, but it's
@@ -696,26 +696,26 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
 
     // Use the existing action mode callbacks and visibility rules, but present a
     // vertical menu that is usable on a small screen with a physical D-pad.
-    private List<MessagePartData> keypadImageAttachments(final ConversationMessageData data) {
+    private List<MessagePartData> keypadMediaAttachments(final ConversationMessageData data) {
         final List<MessagePartData> images = new ArrayList<>();
         for (final MessagePartData part : data.getAttachments()) {
-            if (part.isImage() && part.getContentUri() != null) images.add(part);
+            if ((part.isImage() || (part.getContentType() != null && part.getContentType().startsWith("audio/"))) && part.getContentUri() != null) images.add(part);
         }
         return images;
     }
 
     private void keypadOpenImage(final ConversationMessageData data) {
-        final List<MessagePartData> images = keypadImageAttachments(data);
+        final List<MessagePartData> images = keypadMediaAttachments(data);
         if (images.isEmpty()) return;
-        if (mSelectedAttachment != null && mSelectedAttachment.isImage()) {
+        if (mSelectedAttachment != null && images.contains(mSelectedAttachment)) {
             openExternalImage(mSelectedAttachment);
         } else if (images.size() == 1) {
             openExternalImage(images.get(0));
         } else {
             final CharSequence[] labels = new CharSequence[images.size()];
-            for (int i = 0; i < images.size(); i++) labels[i] = "Picture " + (i + 1);
+            for (int i = 0; i < images.size(); i++) labels[i] = (images.get(i).isImage() ? "Picture " : "Audio ") + (i + 1);
             final AlertDialog dialog = new AlertDialog.Builder(getActivity())
-                    .setTitle("Open picture").setItems(labels,
+                    .setTitle("Open attachment").setItems(labels,
                             (d, which) -> openExternalImage(images.get(which)))
                     .setNegativeButton(android.R.string.cancel, null).create();
             dialog.show();
@@ -724,17 +724,10 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
     }
 
     private void openExternalImage(final MessagePartData part) {
-        final Intent intent = new Intent(Intent.ACTION_VIEW);
+        final Intent intent = new Intent(getActivity(), com.android.messaging.ui.KeypadMediaActivity.class);
         intent.setDataAndType(part.getContentUri(), part.getContentType());
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        intent.setClipData(ClipData.newRawUri("Picture", part.getContentUri()));
-        try {
-            startActivity(intent);
-            mHost.dismissActionMode();
-        } catch (android.content.ActivityNotFoundException | SecurityException e) {
-            android.widget.Toast.makeText(getActivity(), "No compatible picture viewer available",
-                    android.widget.Toast.LENGTH_SHORT).show();
-        }
+        startActivity(intent);
+        mHost.dismissActionMode();
     }
 
     private void showKeypadMessageActions() {
@@ -1474,7 +1467,7 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
         }
 
         if (attachment.isImage()) {
-            displayPhoto(attachment.getContentUri(), imageBounds, false /* isDraft */);
+            openExternalImage(attachment);
         }
 
         if (attachment.isVCard()) {
