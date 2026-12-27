@@ -60,6 +60,25 @@ public class ConversationActivity extends BugleActionBarActivity
     private boolean mIsPaused;
 
     @Override
+    public boolean dispatchKeyEvent(final android.view.KeyEvent event) {
+        final int key = event.getKeyCode();
+        if (event.getAction() == android.view.KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            android.util.Log.d("SonimSoftKeys", "key=" + key + " scan=" + event.getScanCode());
+        }
+        if (getActionMode() == null && (key == android.view.KeyEvent.KEYCODE_F3
+                || key == android.view.KeyEvent.KEYCODE_CALL)) {
+            final ConversationFragment fragment = getConversationFragment();
+            if (fragment != null && fragment.isBound()) {
+                if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+                    fragment.openKeypadDialer();
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
