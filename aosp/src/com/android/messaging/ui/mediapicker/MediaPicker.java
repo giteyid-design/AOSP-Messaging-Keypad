@@ -455,6 +455,64 @@ public class MediaPicker extends Fragment implements DraftMessageSubscriptionDat
     }
 
     /** @return True if the media picker is open */
+    private <T extends View> T keypadView(final int id) {
+        return mViewPager == null ? null : mViewPager.findViewById(id);
+    }
+
+    private AudioRecordView keypadAudioView() {
+        View view = keypadView(R.id.record_button);
+        while (view != null) {
+            if (view instanceof AudioRecordView) return (AudioRecordView) view;
+            view = view.getParent() instanceof View ? (View) view.getParent() : null;
+        }
+        return null;
+    }
+
+    public String[] keypadLabels() {
+        if (mSelectedChooser instanceof GalleryMediaChooser) {
+            final GalleryGridView grid = keypadView(R.id.gallery_grid_view);
+            return new String[]{grid != null && grid.getSelectionCount() > 0 ? " " : "Multi-select",
+                    "Select", "Done"};
+        }
+        if (mSelectedChooser instanceof CameraMediaChooser) {
+            return new String[]{"Switch", CameraManager.get().isRecording() ? "Stop" : "Capture", "Cancel"};
+        }
+        if (mSelectedChooser instanceof AudioMediaChooser) {
+            final AudioRecordView audio = keypadAudioView();
+            return new String[]{"Cancel", audio != null && audio.keypadRecording() ? "Stop" : "Record", " "};
+        }
+        return new String[]{"Cancel", " ", " "};
+    }
+
+    public void keypadAction(final int slot) {
+        if (mSelectedChooser instanceof GalleryMediaChooser) {
+            final GalleryGridView grid = keypadView(R.id.gallery_grid_view);
+            if (grid == null) return;
+            if (slot == 0) grid.keypadToggleMultiSelect();
+            if (slot == 1) grid.keypadSelect();
+            if (slot == 2 && !grid.keypadDone()) dismiss(true);
+        } else if (mSelectedChooser instanceof CameraMediaChooser) {
+            if (slot == 0) keypadClick(R.id.camera_swapCamera_button);
+            if (slot == 1) keypadClick(R.id.camera_capture_button);
+            if (slot == 2) {
+                if (CameraManager.get().isRecording()) keypadClick(R.id.camera_cancel_button);
+                else dismiss(true);
+            }
+        } else if (mSelectedChooser instanceof AudioMediaChooser) {
+            final AudioRecordView audio = keypadAudioView();
+            if (slot == 0) {
+                if (audio != null) audio.keypadCancelRecording();
+                dismiss(true);
+            }
+            if (slot == 1 && audio != null) audio.keypadRecordToggle();
+        } else if (slot == 0) dismiss(true);
+    }
+
+    private void keypadClick(final int id) {
+        final View button = keypadView(id);
+        if (button != null && button.isShown() && button.isEnabled()) button.performClick();
+    }
+
     public boolean isOpen() {
         return mOpen;
     }
