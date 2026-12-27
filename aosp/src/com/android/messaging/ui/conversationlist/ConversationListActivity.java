@@ -39,6 +39,29 @@ public class ConversationListActivity extends AbstractConversationListActivity {
     }
 
     @Override
+    public boolean dispatchKeyEvent(final android.view.KeyEvent event) {
+        final int key = event.getKeyCode();
+        if (key == android.view.KeyEvent.KEYCODE_SOFT_RIGHT ||
+                key == android.view.KeyEvent.KEYCODE_F2) {
+            final android.view.View compose = findViewById(R.id.start_new_conversation_button);
+            if (compose != null && compose.isShown() && compose.isEnabled()
+                    && !isInConversationListSelectMode()) {
+                if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+                    compose.performClick();
+                }
+                return true;
+            }
+        }
+        if (key == android.view.KeyEvent.KEYCODE_SOFT_LEFT) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+                openOptionsMenu();
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     protected void onNewIntent(final android.content.Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
