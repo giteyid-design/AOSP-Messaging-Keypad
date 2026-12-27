@@ -106,34 +106,18 @@ public class ConversationDrawables {
 
     public Drawable getBubbleDrawable(final boolean selected, final boolean incoming,
             final boolean needArrow, final boolean isError) {
-        final Drawable protoDrawable;
-        if (needArrow) {
-            if (incoming) {
-                protoDrawable = isError && !selected ?
-                        mIncomingErrorBubbleDrawable : mIncomingBubbleDrawable;
-            } else {
-                protoDrawable = mOutgoingBubbleDrawable;
-            }
-        } else if (incoming) {
-            protoDrawable = mIncomingBubbleNoArrowDrawable;
-        } else {
-            protoDrawable = mOutgoingBubbleNoArrowDrawable;
-        }
-
-        int color;
-        if (selected) {
-            color = mSelectedBubbleColor;
-        } else if (incoming) {
-            if (isError) {
-                color = mIncomingErrorBubbleColor;
-            } else {
-                color = mThemeColor;
-            }
-        } else {
-            color = mOutgoingBubbleColor;
-        }
-
-        return ImageUtils.getTintedDrawable(mContext, protoDrawable, color);
+        final float density = mContext.getResources().getDisplayMetrics().density;
+        final android.graphics.drawable.GradientDrawable bubble =
+                new android.graphics.drawable.GradientDrawable();
+        bubble.setShape(android.graphics.drawable.GradientDrawable.RECTANGLE);
+        bubble.setCornerRadius(12 * density);
+        final int fill = selected ? mSelectedBubbleColor : incoming
+                ? (isError ? mIncomingErrorBubbleColor : 0xFFFFFFFF) : mOutgoingBubbleColor;
+        final int border = selected ? 0xFF2F6FED : isError ? 0xFFE4B6B1
+                : incoming ? 0xFFE0E5ED : 0xFFB7D2F7;
+        bubble.setColor(fill);
+        bubble.setStroke(Math.max(1, Math.round(density)), border);
+        return bubble;
     }
 
     private int getAudioButtonColor(final boolean incoming) {
