@@ -38,7 +38,7 @@
         <View
             android:id="@+id/top_margin"
             android:layout_width="match_parent"
-            android:layout_height="4dp" />
+            android:layout_height="1dp" />
 
         <include layout="@layout/attachment_preview"
             android:id="@+id/attachment_draft_view"
@@ -114,8 +114,12 @@
                         android:layout_height="wrap_content"
                         android:layout_gravity="center_vertical"
                         android:src="@drawable/ic_attachment_dark"
-                        android:paddingTop="@dimen/compose_message_attachment_padding_topBottom"
-                        android:paddingBottom="@dimen/compose_message_attachment_padding_topBottom"
+                        android:paddingTop="2dp"
+                        android:paddingBottom="2dp"
+                        android:paddingLeft="4dp"
+                        android:paddingRight="4dp"
+                        android:minHeight="28dp"
+                        android:minWidth="30dp"
                         android:contentDescription="@string/attachMediaButtonContentDescription" />
 
                     <com.android.messaging.ui.PlainTextEditText
@@ -125,6 +129,12 @@
                         android:layout_width="0dp"
                         android:layout_weight="1"
                         android:layout_gravity="center"
+                        android:textSize="14sp"
+                        android:paddingTop="2dp"
+                        android:paddingBottom="2dp"
+                        android:paddingLeft="5dp"
+                        android:paddingRight="5dp"
+                        android:minHeight="26dp"
                         android:background="@drawable/msg_bubble_input"
                         android:hint="@string/compose_message_view_hint_text"
                         android:imeOptions="flagNoEnterAction|flagNoExtractUi"
@@ -139,7 +149,7 @@
                     android:layout_height="wrap_content"
                     android:singleLine="true"
                     android:maxLines="1"
-                    android:visibility="invisible" />
+                    android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout
@@ -151,7 +161,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     style="@style/ComposeMessageViewFrameLayoutStyle"
-                    android:layout_gravity="top" >
+                    android:paddingRight="4dp"
+                    android:layout_gravity="center_horizontal" >
                     <com.android.messaging.ui.conversation.SimIconView
                         android:id="@+id/self_send_icon"
                         android:layout_width="@dimen/conversation_message_contact_icon_size"
@@ -179,7 +190,7 @@
                     android:layout_height="wrap_content"
                     android:singleLine="true"
                     android:maxLines="1"
-                    android:visibility="invisible"
+                    android:visibility="gone"
                     android:text="@string/mms_text" />
             </LinearLayout>
         </LinearLayout>
