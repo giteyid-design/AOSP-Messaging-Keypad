@@ -1073,6 +1073,74 @@ public class ConversationFragment extends Fragment implements ConversationDataLi
         return false;
     }
 
+    public boolean keypadCanSend() {
+        if (mComposeMessageView == null) return false;
+        final View send = mComposeMessageView.findViewById(R.id.send_message_button);
+        return send != null && send.isShown() && send.isEnabled();
+    }
+
+    public boolean keypadIsComposing() {
+        return mComposeMessageView != null && mComposeMessageView.hasFocus();
+    }
+
+    public boolean keypadCanCall() {
+        return mBinding.isBound() && mBinding.getData().getParticipantsLoaded()
+                && !TextUtils.isEmpty(mBinding.getData().getParticipantPhoneNumber());
+    }
+
+    public void keypadReply() {
+        if (mComposeMessageView != null) mComposeMessageView.resumeComposeMessage();
+    }
+
+    public void keypadAttach() {
+        if (mComposeMessageView != null) {
+            final View attach = mComposeMessageView.findViewById(R.id.attach_media_button);
+            if (attach != null && attach.isEnabled()) attach.performClick();
+        }
+    }
+
+    public void keypadSend() {
+        if (keypadCanSend()) {
+            mComposeMessageView.findViewById(R.id.send_message_button).performClick();
+        }
+    }
+
+    public void keypadNewest() {
+        if (mRecyclerView != null && mAdapter != null && mAdapter.getItemCount() > 0) {
+            scrollToBottom(false);
+            mRecyclerView.post(() -> {
+                if (mRecyclerView == null || !isAdded()) return;
+                final View row = mRecyclerView.getLayoutManager()
+                        .findViewByPosition(mAdapter.getItemCount() - 1);
+                if (row != null) row.requestFocus();
+            });
+        }
+    }
+
+    public boolean keypadCanForward() {
+        final View focused = getActivity() == null ? null : getActivity().getCurrentFocus();
+        return focused instanceof ConversationMessageView &&
+                ((ConversationMessageView) focused).getData().getCanForwardMessage();
+    }
+
+    public void keypadForward() {
+        final View focused = getActivity() == null ? null : getActivity().getCurrentFocus();
+        if (!(focused instanceof ConversationMessageView) || !keypadCanForward()) return;
+        selectMessage((ConversationMessageView) focused);
+        final ActionMode mode = mHost.getActionMode();
+        if (mode != null) {
+            final Menu menu = new android.widget.PopupMenu(getActivity(), focused).getMenu();
+            if (mMessageActionModeCallback.onCreateActionMode(mode, menu)) {
+                final MenuItem item = menu.findItem(R.id.forward_message_menu);
+                if (item != null && item.isVisible() && item.isEnabled()) {
+                    mMessageActionModeCallback.onActionItemClicked(mode, item);
+                    return;
+                }
+            }
+            mHost.dismissActionMode();
+        }
+    }
+
     public boolean openKeypadDialer() {
         if (!isAdded() || !mBinding.isBound()) return false;
         final ConversationData data = mBinding.getData();
