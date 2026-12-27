@@ -112,6 +112,26 @@ public class GalleryGridView extends MediaPickerGridView implements
         invalidate();
     }
 
+    public void keypadToggleMultiSelect() {
+        if (canToggleMultiSelect()) toggleMultiSelect();
+    }
+
+    public void keypadSelect() {
+        if (getSelectedItemPosition() == INVALID_POSITION && getCount() > 0) setSelection(0);
+        final int position = getSelectedItemPosition();
+        final View child = getChildAt(position - getFirstVisiblePosition());
+        if (child != null && position != INVALID_POSITION) child.performClick();
+        else requestFocus();
+    }
+
+    public boolean keypadDone() {
+        if (getSelectionCount() > 0 && mListener != null) {
+            mListener.onConfirmSelection();
+            return true;
+        }
+        return false;
+    }
+
     public void setHostInterface(final GalleryGridViewListener hostInterface) {
         mListener = hostInterface;
     }
