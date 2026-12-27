@@ -53,6 +53,22 @@ public abstract class CustomHeaderPagerListViewHolder extends BasePagerViewHolde
                 false /* attachToRoot */);
         final ListView listView = (ListView) view.findViewById(getListViewResId());
         listView.setAdapter(mListAdapter);
+        listView.setFocusable(true);
+        listView.setFocusableInTouchMode(true);
+        listView.setItemsCanFocus(false);
+        listView.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        listView.setSelector(com.android.messaging.R.drawable.keypad_contact_selector);
+        listView.setDrawSelectorOnTop(true);
+        listView.setOnItemClickListener((parent, row, position, id) -> row.performClick());
+        listView.setOnKeyListener((v, code, event) -> {
+            if (code != android.view.KeyEvent.KEYCODE_DPAD_CENTER &&
+                    code != android.view.KeyEvent.KEYCODE_ENTER &&
+                    code != android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) return false;
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+                keypadSelectContact();
+            }
+            return true;
+        });
         listView.setOnScrollListener(new OnScrollListener() {
             @Override
             public void onScrollStateChanged(final AbsListView view, final int scrollState) {
@@ -98,6 +114,25 @@ public abstract class CustomHeaderPagerListViewHolder extends BasePagerViewHolde
                 listView.setEmptyView(emptyView);
             }
         }
+    }
+
+    public boolean keypadHasFocus() {
+        return mListView != null && mListView.hasFocus();
+    }
+
+    public boolean keypadFocusContacts() {
+        if (mListView == null || !mListView.isShown() || mListView.getCount() == 0) return false;
+        if (!mListView.requestFocus()) return false;
+        if (mListView.getSelectedItemPosition() < 0) mListView.setSelection(0);
+        return true;
+    }
+
+    public boolean keypadSelectContact() {
+        if (mListView == null || mListView.getCount() == 0) return false;
+        final View row = mListView.getSelectedView();
+        if (row != null) return row.performClick();
+        keypadFocusContacts();
+        return true;
     }
 
     public void invalidateList() {
