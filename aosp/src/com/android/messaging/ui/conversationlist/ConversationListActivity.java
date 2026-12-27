@@ -74,9 +74,9 @@ public class ConversationListActivity extends AbstractConversationListActivity {
             }
             return true;
         }
-        if (key == android.view.KeyEvent.KEYCODE_SOFT_LEFT) {
+        if (key == 82 || key == android.view.KeyEvent.KEYCODE_SOFT_LEFT) {
             if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
-                openOptionsMenu();
+                showKeypadMenu();
             }
             return true;
         }
