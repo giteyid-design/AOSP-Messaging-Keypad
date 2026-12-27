@@ -322,7 +322,12 @@ public class ComposeMessageView extends LinearLayout
                 if (messages != null) {
                     for (int i = messages.getChildCount() - 1; i >= 0; i--) {
                         View row = messages.getChildAt(i);
-                        if (row instanceof ConversationMessageView && row.requestFocus()) return true;
+                        if (row instanceof ConversationMessageView && row.requestFocus()) {
+                            final int hidden = messages.getPaddingTop() - row.getTop();
+                            if (hidden > 0) messages.scrollBy(0, -Math.min(hidden,
+                                    Math.round(40 * getResources().getDisplayMetrics().density)));
+                            return true;
+                        }
                     }
                 }
             }
