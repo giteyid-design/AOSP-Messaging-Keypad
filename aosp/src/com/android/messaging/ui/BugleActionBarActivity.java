@@ -173,8 +173,28 @@ public class BugleActionBarActivity extends AppCompatActivity implements ImeUtil
         return mImeOpen;
     }
 
+    // Keep the menu model intact for keypad dialogs, but suppress its duplicate toolbar UI.
+    protected boolean useKeypadOnlyMenu() { return false; }
+
+    protected final void refreshKeypadMenuVisibility() {
+        final View decor = getWindow().getDecorView();
+        decor.post(() -> updateToolbarMenuVisibility(decor, useKeypadOnlyMenu()));
+    }
+
+    private void updateToolbarMenuVisibility(final View view, final boolean hide) {
+        if (view instanceof androidx.appcompat.widget.ActionMenuView) {
+            view.setVisibility(hide ? View.GONE : View.VISIBLE);
+            return;
+        }
+        if (view instanceof android.view.ViewGroup) {
+            final android.view.ViewGroup group = (android.view.ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++)
+                updateToolbarMenuVisibility(group.getChildAt(i), hide);
+        }
+    }
+
     public void showKeypadMenu() {
-        if (mActionBarMenu == null) { openOptionsMenu(); return; }
+        if (mActionBarMenu == null) { if (!useKeypadOnlyMenu()) openOptionsMenu(); return; }
         final java.util.ArrayList<MenuItem> items = new java.util.ArrayList<>();
         final java.util.ArrayList<CharSequence> titles = new java.util.ArrayList<>();
         for (int i = 0; i < mActionBarMenu.size(); i++) {
@@ -184,7 +204,7 @@ public class BugleActionBarActivity extends AppCompatActivity implements ImeUtil
                 titles.add(item.getTitle());
             }
         }
-        if (items.isEmpty()) { openOptionsMenu(); return; }
+        if (items.isEmpty()) { if (!useKeypadOnlyMenu()) openOptionsMenu(); return; }
         final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle("Menu").setItems(titles.toArray(new CharSequence[0]),
                         (d, which) -> onMenuItemSelected(android.view.Window.FEATURE_OPTIONS_PANEL, items.get(which)))
@@ -196,6 +216,7 @@ public class BugleActionBarActivity extends AppCompatActivity implements ImeUtil
     @Override
     public boolean onCreateOptionsMenu(final Menu menu) {
         mActionBarMenu = menu;
+        refreshKeypadMenuVisibility();
         if (mActionMode != null &&
                 mActionMode.getCallback().onCreateActionMode(mActionMode, menu)) {
             return true;
@@ -370,7 +391,8 @@ public class BugleActionBarActivity extends AppCompatActivity implements ImeUtil
             actionBar.setBackgroundDrawable(new ColorDrawable(
                     getResources().getColor(R.color.contextual_action_bar_background_color)));
             actionBar.setHomeAsUpIndicator(R.drawable.ic_cancel_small_dark);
-            actionBar.show();
+            if (useKeypadOnlyMenu()) actionBar.hide(); else actionBar.show();
+            refreshKeypadMenuVisibility();
         }
     }
 }
