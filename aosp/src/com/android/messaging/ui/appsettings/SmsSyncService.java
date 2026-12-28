@@ -15,6 +15,7 @@ public class SmsSyncService extends Service {
     private ScheduledExecutorService executor;
     private SmsSyncClient client;
     private volatile boolean stopped;
+    private long lastContactCheck;
     private static final String CHANNEL="sonim_sync";
     public static void start(Context c){c.startForegroundService(new Intent(c,SmsSyncService.class));}
     @Override public void onCreate(){
@@ -43,6 +44,10 @@ public class SmsSyncService extends Service {
             JSONArray commands=poll.optJSONArray("commands");
             if(remote&&commands!=null)for(int i=0;i<commands.length()&&enabled()&&client.prefs.getBoolean("remote_send",false);i++) dispatch(commands.getJSONObject(i),token);
             if(enabled())client.syncSms(true);
+            if(enabled()&&client.prefs.getBoolean("contact_sync",false)&&SystemClock.elapsedRealtime()-lastContactCheck>=60000){
+                lastContactCheck=SystemClock.elapsedRealtime();
+                try{client.syncContacts();}catch(Exception ignored){}
+            }
         }catch(Exception ignored){/* no message contents or credentials in logs; next poll retries */}
     }
     private void dispatch(JSONObject cmd,String token)throws Exception{
