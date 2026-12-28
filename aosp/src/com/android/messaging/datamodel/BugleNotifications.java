@@ -1164,20 +1164,34 @@ public class BugleNotifications {
             payload.putString("content", body);
             display.getClass().getMethod("notifyClient", int.class, Bundle.class)
                     .invoke(display, 2, payload);
-            // The stock Sonim messaging app separately wakes the display after
-            // publishing the notification. The vendor payload alone does not wake it.
-            if (conversation != null) {
-                final NotificationChannel channel = manager.getNotificationChannel(CHANNEL_INCOMING);
-                final android.media.AudioManager audio =
-                        context.getSystemService(android.media.AudioManager.class);
-                if (channel != null && channel.getImportance() >= NotificationManager.IMPORTANCE_DEFAULT
-                        && manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL
-                        && audio != null && audio.getRingerMode() == android.media.AudioManager.RINGER_MODE_NORMAL
-                        && channel.getSound() != null) {
-                    wakeSonimDisplay(context);
+            // An incoming alert can have a null channel sound because the app
+            // handles audio separately. Do not require a sound URI to wake the cover.
+            final NotificationChannel channel = manager.getNotificationChannel(CHANNEL_INCOMING);
+            final android.media.AudioManager audio = context.getSystemService(android.media.AudioManager.class);
+            final boolean allowed = conversation == null || (channel != null
+                    && channel.getImportance() >= NotificationManager.IMPORTANCE_DEFAULT
+                    && manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL
+                    && audio != null && audio.getRingerMode() != android.media.AudioManager.RINGER_MODE_SILENT);
+            android.util.Log.i(COVER_TAG, "Cover wake allowed=" + allowed
+                    + " importance=" + (channel == null ? -1 : channel.getImportance())
+                    + " filter=" + manager.getCurrentInterruptionFilter()
+                    + " ringer=" + (audio == null ? -1 : audio.getRingerMode()));
+            if (allowed) {
+                try {
+                    final int lid = ((Number) display.getClass().getMethod("getLidSwitchState")
+                            .invoke(display)).intValue();
+                    final int state = ((Number) display.getClass().getMethod("getDisplayState")
+                            .invoke(display)).intValue();
+                    android.util.Log.i(COVER_TAG, "Cover lid=" + lid + " display state=" + state);
+                    if (lid == 0 && state == 0) {
+                        final Object result = display.getClass().getMethod("setDisplayState", int.class)
+                                .invoke(display, 1);
+                        android.util.Log.i(COVER_TAG, "Native cover wake result=" + result);
+                        // Let the firmware handle its usual display timeout.
+                    }
+                } catch (Exception | LinkageError e) {
+                    android.util.Log.w(COVER_TAG, "Native cover wake failed", e);
                 }
-            } else {
-                wakeSonimDisplay(context);
             }
             return "Cover notification sent; keypad callback registered";
         } catch (Exception | LinkageError e) {
