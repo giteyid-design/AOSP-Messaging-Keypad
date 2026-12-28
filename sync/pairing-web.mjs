@@ -1,7 +1,9 @@
 export const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sonim Messages</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#17243a;font:15px system-ui,sans-serif}header{background:#2f6fed;color:white;padding:17px 24px;font-size:18px;font-weight:650}main{max-width:520px;margin:8vh auto;padding:24px;background:white;border:1px solid #dce3ed;border-radius:14px}h1{font-size:23px;margin:0 0 12px}p{line-height:1.55;color:#526176}label{display:block;font-weight:600;margin:16px 0 6px}input{width:100%;padding:12px;border:1px solid #aebaca;border-radius:8px;font:inherit}button{margin:16px 0 4px;padding:11px 18px;background:#2f6fed;color:white;border:0;border-radius:8px;font:inherit;cursor:pointer}button:disabled{opacity:.5}#status{white-space:pre-wrap}small{color:#64748b} [hidden]{display:none!important}
 #workspace{display:grid;grid-template-columns:minmax(180px,32%) 1fr;min-height:65vh;border:1px solid #dce3ed;border-radius:10px;overflow:hidden}main.wide{max-width:1100px;margin:20px auto;padding:16px}#sidebar{border-right:1px solid #dce3ed;background:#f5f7fa;padding:10px}#threads button{display:block;width:100%;text-align:left;background:white;color:#17243a;border:1px solid #dce3ed;margin:5px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#threads button.active{background:#dceaff;border-color:#2f6fed}#conversation{padding:16px;min-width:0}#messages{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto}article{background:#edf0f5;align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}article.out{background:#dceaff;align-self:flex-end}article small{display:block;margin-top:5px;font-size:11px}#toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}#toolbar button{margin:0}#conversation h2{font-size:17px} @media(max-width:650px){#workspace{grid-template-columns:38% 1fr}main.wide{padding:5px}#sidebar,#conversation{padding:7px}}
-#compose{border-top:1px solid #dce3ed;margin-top:12px;padding-top:10px}#compose textarea{width:100%;font:inherit;resize:vertical;padding:10px;border:1px solid #aebaca;border-radius:8px}#outbox{font-size:12px;color:#526176;white-space:pre-wrap}#compose button{margin-top:6px}</style><header>Sonim Messages</header><main><h1 id="heading">Link your computer</h1><section id="form"><p>Open Messaging → Settings → Linked devices on your Sonim. Generate a pairing code and enter it below.</p><label for="code">Pairing code</label><input id="code" type="password" autocomplete="off" spellcheck="false" maxlength="66"><label for="name">Computer name</label><input id="name" maxlength="60" value="Desktop"><button id="link">Link device</button></section><p id="status" role="status"></p><section id="history" hidden><div id="toolbar"><button id="refresh">Refresh messages</button><small id="syncstatus"></small></div><div id="workspace"><aside id="sidebar"><input id="search" placeholder="Search messages" autocomplete="off"><div id="threads"></div></aside><section id="conversation"><h2 id="threadTitle">Select a conversation</h2><div id="messages"></div><section id="compose"><label for="destination">To</label><input id="destination" type="tel" autocomplete="off" placeholder="Phone number"><label for="message">Message</label><textarea id="message" rows="3" maxlength="1600" dir="auto" placeholder="Type a message"></textarea><button id="send" disabled>Send SMS</button><p id="sendstatus" role="status"></p><div id="outbox"></div></section></section></div></section><button id="logout" hidden>Forget this browser</button><p><small>SMS sync and desktop sending preview. MMS is not supported yet. Pairing lasts for this browser tab session.</small></p></main><script src="/pairing.js" defer></script></html>`;
+#compose{border-top:1px solid #dce3ed;margin-top:12px;padding-top:10px}#compose textarea{width:100%;font:inherit;resize:vertical;padding:10px;border:1px solid #aebaca;border-radius:8px}#outbox{font-size:12px;color:#526176;white-space:pre-wrap}#compose button{margin-top:6px} 
+main.wide{max-width:1400px;margin:12px auto;padding:12px}main.wide h1{display:none}main.wide #status{margin:4px 0 10px;font-size:13px}#toolbar{padding:8px 0 12px}#workspace{height:calc(100vh - 215px);min-height:450px;grid-template-columns:minmax(240px,32%) 1fr}#sidebar{display:flex;flex-direction:column;min-height:0;padding:12px;gap:9px}#threads{overflow:auto;flex:1}#threads button{white-space:normal;display:flex;align-items:center;gap:10px;padding:11px 8px;border:0;background:transparent;margin:2px 0;border-radius:10px}#threads button.active{background:#dceaff}#threads button:hover{background:#e8eef7}.avatar{width:36px;height:36px;border-radius:50%;background:#d8e4fa;color:#2454b8;display:grid;place-items:center;flex:none;font-weight:650}.threadinfo{flex:1;min-width:0}.threadname,.threadpreview{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.threadname{font-weight:650;font-size:14px}.threadpreview{color:#526176;font-size:12px;margin-top:4px}.threadtime{font-size:10px;color:#64748b;align-self:flex-start}#conversation{display:flex;flex-direction:column;min-height:0;padding:0}#chathead{padding:13px 18px;border-bottom:1px solid #dce3ed}#threadTitle{margin:0 0 3px}#threadNumber{font-size:12px;color:#64748b}#messages{flex:1;max-height:none;padding:16px;background:#fafbfc}#compose{padding:12px 16px;margin:0}#recipientBox{display:flex;gap:8px;align-items:center;margin-bottom:8px}#recipientBox label{margin:0}#recipientBox input{padding:8px}#composeRow{display:flex;align-items:flex-end;gap:8px}#composeRow button{margin:0;white-space:nowrap}#compose textarea{min-height:44px;max-height:140px}#sendstatus{margin:5px 0;font-size:12px}#outbox{max-height:55px;overflow:auto}#newThread{margin:0;width:100%;text-align:left}#contactsList{max-height:175px;overflow:auto}#contactsList button{display:block;width:100%;margin:3px 0;text-align:left;background:white;color:#17243a;border:1px solid #dce3ed;padding:7px;font-size:13px}#contactsList:empty{display:none}#contactstatus{font-size:11px;color:#64748b}.dateDivider{align-self:center;font-size:11px;color:#64748b;margin:6px}article{max-width:78%}@media(max-width:650px){#workspace{grid-template-columns:38% 1fr;min-height:460px}#sidebar{padding:5px}#threads button{padding:7px 3px;gap:4px}.avatar,.threadtime{display:none}#chathead,#compose,#messages{padding:8px}#composeRow{flex-direction:column;align-items:stretch}#composeRow button{align-self:flex-end}}
+</style><header>Sonim Messages</header><main><h1 id="heading">Link your computer</h1><section id="form"><p>Open Messaging → Settings → Linked devices on your Sonim. Generate a pairing code and enter it below.</p><label for="code">Pairing code</label><input id="code" type="password" autocomplete="off" spellcheck="false" maxlength="66"><label for="name">Computer name</label><input id="name" maxlength="60" value="Desktop"><button id="link">Link device</button></section><p id="status" role="status"></p><section id="history" hidden><div id="toolbar"><button id="refresh">Refresh messages</button><small id="syncstatus"></small></div><div id="workspace"><aside id="sidebar"><button id="newThread">＋ New message</button><input id="search" placeholder="Search conversations" autocomplete="off"><small id="contactstatus"></small><div id="threads"></div></aside><section id="conversation"><div id="chathead"><h2 id="threadTitle">Select a conversation</h2><div id="threadNumber"></div></div><div id="messages"></div><section id="compose"><div id="recipientBox"><label for="destination">To</label><input id="destination" type="text" autocomplete="off" placeholder="Name or phone number"></div><div id="contactsList"></div><div id="composeRow"><textarea id="message" aria-label="Message" rows="2" maxlength="1600" dir="auto" placeholder="Type a message"></textarea><button id="send" disabled>Send SMS</button></div><p id="sendstatus" role="status"></p><div id="outbox"></div></section></section></div></section><button id="logout" hidden>Forget this browser</button><p><small>SMS, encrypted contact names and desktop sending. MMS is not supported yet. Pairing lasts for this browser tab session.</small></p></main><script src="/pairing.js" defer></script></html>`;
 export const browserScript = `
 "use strict";
 const el=id=>document.getElementById(id);
@@ -17,7 +19,7 @@ async function api(path,method="GET",body,token){
 }
 function linked(name){
  el("heading").textContent="Computer linked";el("form").hidden=true;el("logout").hidden=false;
- status(name+" is authorized.");document.querySelector("main").classList.add("wide");el("history").hidden=false;refreshHistory();refreshOutbox();
+ status(name+" is authorized.");document.querySelector("main").classList.add("wide");el("history").hidden=false;refreshHistory();refreshOutbox();refreshContacts();
 }
 
 const allMessages=new Map();
@@ -51,6 +53,55 @@ async function refreshHistory(){
   el("syncstatus").textContent="Could not load history: "+e.message;
  }finally{refreshing=false;el("refresh").disabled=false;}
 }
+let contactRevision="", contacts=[], contactBusy=false, newMessage=false, lastRenderedThread=null, lastRenderedCount=-1;
+function normalizedNumber(value){
+ let digits=String(value||"").replace(/\\D/g,"");
+ if(digits.length===11&&digits.startsWith("1"))digits=digits.slice(1);
+ return digits;
+}
+function contactName(number){
+ const normalized=normalizedNumber(number);
+ if(!normalized)return "";
+ const matches=contacts.filter(c=>normalizedNumber(c.number)===normalized);
+ const names=[...new Set(matches.map(c=>c.name))];
+ return names.length===1?names[0]:"";
+}
+function titleFor(number){return contactName(number)||number;}
+async function refreshContacts(){
+ if(!session||contactBusy)return;
+ contactBusy=true;
+ try{
+  const r=await api("/api/contacts?revision="+encodeURIComponent(contactRevision),"GET",null,session.token);
+  if(r.unchanged)return;
+  if(!r.revision){contacts=[];contactRevision="";}
+  else{
+   const bytes=decode(r.ciphertext), key=await crypto.subtle.importKey("raw",decode(session.key),"AES-GCM",false,["decrypt"]);
+   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:new TextEncoder().encode("contacts-v1:"+r.revision),tagLength:128},key,bytes.slice(12));
+   const data=JSON.parse(new TextDecoder().decode(plain));
+   if(!Array.isArray(data))throw new Error("Invalid contact snapshot");
+   contacts=data.filter(c=>c&&typeof c.name==="string"&&typeof c.number==="string");
+   contactRevision=r.revision;
+  }
+  el("contactstatus").textContent=contacts.length?contacts.length+" contact numbers":"Contact sync not enabled";
+  renderHistory();
+ }catch(e){el("contactstatus").textContent="Contacts unavailable";}
+ finally{contactBusy=false;}
+}
+function selectRecipient(number){
+ el("destination").value=number;
+ el("contactsList").replaceChildren();
+ el("message").focus();
+}
+function renderSuggestions(){
+ const value=el("destination").value.trim().toLowerCase();
+ el("contactsList").replaceChildren();
+ if(!newMessage||!value)return;
+ const digits=normalizedNumber(value);
+ for(const c of contacts.filter(c=>c.name.toLowerCase().includes(value)||(digits&&normalizedNumber(c.number).includes(digits))).slice(0,12)){
+  const b=document.createElement("button");b.textContent=c.name+" · "+c.number;
+  b.addEventListener("click",()=>selectRecipient(c.number));el("contactsList").append(b);
+ }
+}
 function renderHistory(){
  const query=el("search").value.toLowerCase();
  const groups=new Map();
@@ -60,28 +111,58 @@ function renderHistory(){
   groups.get(k).push(m);
  }
  const ordered=Array.from(groups.entries()).map(([k,msgs])=>[k,msgs.sort((a,b)=>a.date-b.date)])
-   .filter(([k,msgs])=>!query||msgs.some(m=>m.address.toLowerCase().includes(query)||m.body.toLowerCase().includes(query)))
+   .filter(([k,msgs])=>!query||msgs.some(m=>m.address.toLowerCase().includes(query)||m.body.toLowerCase().includes(query)||titleFor(m.address).toLowerCase().includes(query)))
    .sort((a,b)=>b[1][b[1].length-1].date-a[1][a[1].length-1].date);
+ const sidebarScroll=el("threads").scrollTop;
  el("threads").replaceChildren();
- if(!active&&ordered.length)active=ordered[0][0];
+ if(!active&&!newMessage&&ordered.length){active=ordered[0][0];el("destination").value=ordered[0][1].slice(-1)[0].address;}
  for(const [k,msgs] of ordered){
-  const last=msgs[msgs.length-1], b=document.createElement("button");
-  b.textContent=last.address+" · "+last.body.slice(0,40);b.className=k===active?"active":"";
-  b.addEventListener("click",()=>{active=k;el("destination").value=last.address;renderHistory();});el("threads").append(b);
+  const last=msgs[msgs.length-1], b=document.createElement("button"),title=titleFor(last.address);
+  b.className=k===active&&!newMessage?"active":"";
+  const avatar=document.createElement("span");avatar.className="avatar";avatar.textContent=Array.from(title.trim())[0]?.toUpperCase()||"#";
+  const info=document.createElement("span");info.className="threadinfo";
+  const name=document.createElement("span");name.className="threadname";name.textContent=title;name.dir="auto";
+  const preview=document.createElement("span");preview.className="threadpreview";preview.textContent=(last.outgoing?"You: ":"")+last.body;preview.dir="auto";
+  info.append(name,preview);
+  const time=document.createElement("span");time.className="threadtime";
+  const date=new Date(last.date);time.textContent=date.toDateString()===new Date().toDateString()?date.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}):date.toLocaleDateString([],{month:"short",day:"numeric"});
+  b.append(avatar,info,time);
+  b.addEventListener("click",()=>{
+   if(el("message").value.trim()&&k!==active&&!confirm("Discard the current draft?"))return;
+   if(k!==active)el("message").value="";
+   active=k;newMessage=false;el("destination").value=last.address;el("contactsList").replaceChildren();renderHistory();
+  });el("threads").append(b);
  }
- const msgs=groups.get(active)||[];
- el("threadTitle").textContent=msgs.length?msgs[msgs.length-1].address:"No conversation selected";
- el("messages").replaceChildren();
- for(const m of msgs){
-  const node=document.createElement("article");node.className=m.outgoing?"out":"";
-  node.textContent=m.body;node.dir="auto";
-  const time=document.createElement("small");time.textContent=new Date(m.date).toLocaleString();node.append(time);el("messages").append(node);
+ el("threads").scrollTop=sidebarScroll;
+ const msgs=newMessage?[]:groups.get(active)||[];
+ const address=msgs.length?msgs[msgs.length-1].address:"";
+ el("threadTitle").textContent=newMessage?"New message":address?titleFor(address):"Select a conversation";
+ el("threadNumber").textContent=address&&contactName(address)?address:"";
+ el("recipientBox").hidden=!!address&&!newMessage;
+ const container=el("messages"), currentThread=newMessage?"new":active;
+ const oldScroll=container.scrollTop, nearBottom=container.scrollHeight-container.scrollTop-container.clientHeight<80;
+ const changed=currentThread!==lastRenderedThread;
+ if(changed||lastRenderedCount!==msgs.length){
+  container.replaceChildren();let lastDay="";
+  for(const m of msgs){
+   const date=new Date(m.date),day=date.toLocaleDateString();
+   if(day!==lastDay){const divider=document.createElement("div");divider.className="dateDivider";divider.textContent=day;container.append(divider);lastDay=day;}
+   const node=document.createElement("article");node.className=m.outgoing?"out":"";
+   node.textContent=m.body;node.dir="auto";
+   const time=document.createElement("small");time.textContent=date.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});node.append(time);container.append(node);
+  }
+  container.scrollTop=changed||nearBottom?container.scrollHeight:oldScroll;
+  lastRenderedThread=currentThread;lastRenderedCount=msgs.length;
  }
- el("messages").scrollTop=el("messages").scrollHeight;
 }
-el("refresh").addEventListener("click",refreshHistory);
+el("newThread").addEventListener("click",()=>{
+ if(el("message").value.trim()&&!confirm("Discard the current draft?"))return;
+ active=null;newMessage=true;el("destination").value="";el("message").value="";el("contactsList").replaceChildren();renderHistory();el("destination").focus();
+});
+el("destination").addEventListener("input",renderSuggestions);
+el("refresh").addEventListener("click",()=>{refreshHistory();refreshContacts();refreshOutbox();});
 el("search").addEventListener("input",renderHistory);
-setInterval(()=>{if(session&&!document.hidden){refreshHistory();refreshOutbox();}},15000);
+setInterval(()=>{if(session&&!document.hidden){refreshHistory();refreshOutbox();refreshContacts();}},15000);
 
 const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
 async function refreshOutbox(){
