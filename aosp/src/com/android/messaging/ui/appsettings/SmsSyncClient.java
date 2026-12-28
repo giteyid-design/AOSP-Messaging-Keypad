@@ -78,6 +78,59 @@ final class SmsSyncClient {
         return new JSONObject().put("count",count);
     }
 
+    static final Object CONTACT_LOCK=new Object();
+    int syncContacts() throws Exception {
+        synchronized(CONTACT_LOCK){
+            if(!prefs.getBoolean("contact_sync",false))return 0;
+            if(context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                throw new ApiException("Contacts permission required");
+            String token=credential("token"),contentKey=credential("content_key");
+            if(token==null||contentKey==null)throw new ApiException("Phone not enrolled");
+            final String[] columns={android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER};
+            JSONArray rows=new JSONArray();
+            java.util.HashSet<String> seen=new java.util.HashSet<>();
+            try(android.database.Cursor cur=context.getContentResolver().query(
+                    android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,columns,null,null,
+                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" ASC, "+
+                    android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER+" ASC")){
+                if(cur==null)throw new ApiException("Contacts unavailable");
+                while(cur.moveToNext()){
+                    String name=cur.getString(0),number=cur.getString(1);
+                    if(name==null||number==null||name.trim().isEmpty()||number.trim().isEmpty())continue;
+                    if(!seen.add(name+"\n"+number))continue;
+                    rows.put(new JSONObject().put("name",name).put("number",number));
+                    if(rows.length()>10000)throw new ApiException("Phonebook exceeds preview limit");
+                }
+            }
+            byte[] plain=rows.toString().getBytes(StandardCharsets.UTF_8);
+            if(plain.length>550000)throw new ApiException("Phonebook exceeds preview size limit");
+            byte[] keyBytes=Base64.decode(contentKey,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
+            javax.crypto.Mac mac=javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(keyBytes,"HmacSHA256"));
+            mac.update("contacts-revision-v1:".getBytes(StandardCharsets.UTF_8));
+            String revision=Base64.encodeToString(mac.doFinal(plain),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
+            if(revision.equals(prefs.getString("contact_revision","")))return rows.length();
+            byte[] iv=new byte[12];new SecureRandom().nextBytes(iv);
+            Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE,new javax.crypto.spec.SecretKeySpec(keyBytes,"AES"),new GCMParameterSpec(128,iv));
+            cipher.updateAAD(("contacts-v1:"+revision).getBytes(StandardCharsets.UTF_8));
+            byte[] encrypted=cipher.doFinal(plain),combined=new byte[iv.length+encrypted.length];
+            System.arraycopy(iv,0,combined,0,iv.length);
+            System.arraycopy(encrypted,0,combined,iv.length,encrypted.length);
+            if(!prefs.getBoolean("contact_sync",false))return 0;
+            request("/api/contacts",new JSONObject().put("revision",revision).put("data",
+                Base64.encodeToString(combined,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING)),token);
+            prefs.edit().putString("contact_revision",revision).apply();
+            return rows.length();
+        }
+    }
+    void clearContacts()throws Exception{
+        synchronized(CONTACT_LOCK){
+            request("/api/contacts/clear",new JSONObject(),credential("token"));
+            prefs.edit().remove("contact_revision").apply();
+        }
+    }
     static class ApiException extends Exception {ApiException(String s){super(s);}}
     static JSONObject request(String path,JSONObject body,String token)throws Exception{
         HttpsURLConnection c=(HttpsURLConnection)new URL(SERVER+path).openConnection();
