@@ -19,3 +19,15 @@ CREATE TABLE IF NOT EXISTS pairing_tickets (
   expires_at INTEGER NOT NULL
 );
 INSERT OR IGNORE INTO schema_metadata(version) VALUES (2);
+
+-- Encrypted SMS records; no plaintext numbers, text, or message dates.
+CREATE TABLE IF NOT EXISTS encrypted_sms (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  record_id TEXT NOT NULL UNIQUE,
+  ciphertext TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sms_sync_state (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  last_upload INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO schema_metadata(version) VALUES (3);
