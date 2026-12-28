@@ -1,0 +1,250 @@
+package com.android.messaging.ui.appsettings;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.os.Bundle;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.view.KeyEvent;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.*;
+import android.text.InputType;
+import android.util.Base64;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import com.android.messaging.R;
+import com.android.messaging.ui.KeypadDialogs;
+import java.net.URL;
+import javax.net.ssl.HttpsURLConnection;
+import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.security.KeyStore;
+import java.security.SecureRandom;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import org.json.JSONObject;
+import org.json.JSONArray;
+
+public class LinkedDevicesActivity extends Activity {
+    private static final String SERVER = "https://sonim-messaging-sync.giteyid.workers.dev";
+    private static final String ALIAS = "sonim_sync_credentials_v1";
+    private static final Object LOCK = new Object();
+    private SharedPreferences prefs;
+    private ListView list;
+    private TextView status;
+    private boolean busy, enrolled, showingCode;
+    private String ticketCode;
+    private long expiresAt;
+    private JSONArray devices = new JSONArray();
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        prefs = getSharedPreferences("sonim_sync_v1", MODE_PRIVATE);
+        enrolled = prefs.getBoolean("enrolled", false);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFFF5F7FA);
+        TextView title = text("Linked devices",14,Color.WHITE);
+        title.setBackgroundColor(0xFF2F6FED);
+        root.addView(title,new LinearLayout.LayoutParams(-1,dp(30)));
+        status = text("",11,0xFF526176);
+        root.addView(status,new LinearLayout.LayoutParams(-1,-2));
+        list = new ListView(this);
+        root.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        setContentView(root);
+        list.setOnItemClickListener((p,v,i,id)->select(i));
+        KeypadSettingsStyle.apply(root);
+        list.setFocusableInTouchMode(true);
+        list.setSelector(R.drawable.keypad_contact_selector);
+        list.setDrawSelectorOnTop(true);
+        render();
+        if(enrolled) refresh();
+    }
+    private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
+    private TextView text(String s,int size,int color){
+        TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);
+        t.setPadding(dp(8),dp(5),dp(8),dp(5));return t;
+    }
+    private void render(){
+        if(isFinishing()||isDestroyed())return;
+        status.setText(busy?"Connecting…":enrolled?"Phone enrolled · pairing only":"Phone not enrolled · pairing only");
+        java.util.ArrayList<String> rows=new java.util.ArrayList<>();
+        if(!enrolled)rows.add("Enroll phone");
+        else{
+            rows.add("Link a computer");
+            rows.add("Refresh linked devices");
+            for(int i=0;i<devices.length();i++){
+                JSONObject d=devices.optJSONObject(i);
+                rows.add(d==null?"Computer":d.optString("name","Computer")+"  ›");
+            }
+        }
+        final int selected=Math.max(0,list.getSelectedItemPosition());
+        list.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,rows){
+            @Override public View getView(int p,View old,android.view.ViewGroup parent){
+                TextView v=text(getItem(p),13,0xFF17243A);v.setMinHeight(dp(36));
+                v.setBackgroundColor(Color.WHITE);return v;
+            }
+        });
+        list.requestFocus();list.setSelection(Math.min(selected,rows.size()-1));
+    }
+    @Override public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(focused)KeypadDialogs.labels(this,"Back","Select",enrolled?"Refresh":" ");
+    }
+    @Override protected void onPause(){KeypadDialogs.labels(this," "," "," ");super.onPause();}
+    @Override public boolean dispatchKeyEvent(KeyEvent e){
+        int k=e.getKeyCode();
+        if(k==82||k==294||k==295||k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER){
+            if(e.getAction()==KeyEvent.ACTION_UP&&!e.isCanceled()){
+                if(k==82)finish();
+                else if(k==295){if(enrolled)refresh();}
+                else select(Math.max(0,list.getSelectedItemPosition()));
+            }return true;
+        }return super.dispatchKeyEvent(e);
+    }
+    private void select(int i){
+        if(busy)return;
+        if(!enrolled){enrollDialog();return;}
+        if(i==0)createPair();
+        else if(i==1)refresh();
+        else{
+            JSONObject d=devices.optJSONObject(i-2);
+            if(d==null)return;
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Unlink computer?")
+                .setMessage(d.optString("name","Computer"))
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Unlink",(x,y)->runTask(()->{
+                    request("/api/devices/revoke",new JSONObject().put("id",d.getString("id")),credential("token"));
+                    return request("/api/devices",null,credential("token"));
+                },r->{devices=r.optJSONArray("devices");if(devices==null)devices=new JSONArray();render();})).create();
+            dialog.show();KeypadDialogs.confirmation(this,dialog);
+        }
+    }
+    private void enrollDialog(){
+        final EditText entry=new EditText(this);
+        entry.setSingleLine(true);entry.setTextSize(13);
+        entry.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        entry.setHint("64-character setup secret");
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Enroll phone")
+            .setMessage("Enter your private setup secret. You may paste it using ADB or the clipboard.")
+            .setView(entry).setNegativeButton("Cancel",null)
+            .setPositiveButton("Enroll",null).create();
+        dialog.show();KeypadDialogs.confirmation(this,dialog);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            final String secret=entry.getText().toString().trim();
+            if(!secret.matches("[a-f0-9]{64}")){entry.setError("Expected 64 lowercase hex characters");return;}
+            entry.setText("");dialog.dismiss();
+            runTask(()->{
+                String token=credential("token");
+                if(token==null){token=random(32);store("token",token);}
+                if(credential("content_key")==null)store("content_key",random(32));
+                JSONObject response=request("/api/enroll",new JSONObject().put("setup",secret).put("token",token),null);
+                if(!prefs.edit().putBoolean("enrolled",true).commit())throw new Exception("Could not save enrollment");
+                return response;
+            },r->{enrolled=true;render();refresh();});
+        });
+        entry.requestFocus();
+    }
+    private void createPair(){
+        runTask(()->{
+            String ticket=random(16);
+            request("/api/pair/create",new JSONObject().put("ticket",ticket),credential("token"));
+            return new JSONObject().put("code",ticket+"."+credential("content_key"));
+        },r->{
+            ticketCode=r.optString("code");expiresAt=android.os.SystemClock.elapsedRealtime()+300000;
+            showPairCode();
+        });
+    }
+    private void showPairCode(){
+        if(ticketCode==null||android.os.SystemClock.elapsedRealtime()>=expiresAt){toast("Code expired");return;}
+        final TextView code=text(ticketCode,13,0xFF17243A);
+        code.setTypeface(android.graphics.Typeface.MONOSPACE);
+        code.setTextIsSelectable(true);
+        code.setPadding(dp(8),dp(8),dp(8),dp(8));
+        final AlertDialog d=new AlertDialog.Builder(this).setTitle("Pairing code · 5 min")
+            .setMessage("Enter this code at the messaging web address. Keep it private.")
+            .setView(code).setNegativeButton("Close",null).setPositiveButton("Copy",(a,b)->{
+                if(android.os.SystemClock.elapsedRealtime()<expiresAt){
+                    ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE))
+                        .setPrimaryClip(android.content.ClipData.newPlainText("Pairing code",ticketCode));
+                    toast("Copied — clear clipboard after use");
+                }
+            }).create();
+        d.show();KeypadDialogs.confirmation(this,d);
+        new android.os.Handler().postDelayed(()->{if(d.isShowing())d.dismiss();ticketCode=null;},Math.max(1,expiresAt-android.os.SystemClock.elapsedRealtime()));
+    }
+    private void refresh(){
+        if(busy||!enrolled)return;
+        runTask(()->request("/api/devices",null,credential("token")),r->{
+            devices=r.optJSONArray("devices");if(devices==null)devices=new JSONArray();render();
+        });
+    }
+    private interface Work{JSONObject call() throws Exception;}
+    private interface Done{void accept(JSONObject r);}
+    private void runTask(Work work,Done done){
+        if(busy)return;busy=true;render();
+        new Thread(()->{
+            try{
+                JSONObject r=work.call();
+                runOnUiThread(()->{busy=false;if(!isFinishing()&&!isDestroyed()){render();done.accept(r);}});
+            }catch(Exception e){
+                final String msg=e instanceof ApiException?e.getMessage():"Connection or secure storage failed";
+                runOnUiThread(()->{busy=false;if(!isFinishing()&&!isDestroyed()){render();toast(msg);}});
+            }
+        },"SonimLink").start();
+    }
+    private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    private static class ApiException extends Exception {ApiException(String s){super(s);}}
+    private static JSONObject request(String path,JSONObject body,String token)throws Exception{
+        HttpsURLConnection c=(HttpsURLConnection)new URL(SERVER+path).openConnection();
+        try{
+            c.setConnectTimeout(15000);c.setReadTimeout(15000);c.setInstanceFollowRedirects(false);
+            c.setRequestProperty("Accept","application/json");
+            if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);
+            if(body!=null){
+                c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
+                byte[] b=body.toString().getBytes(StandardCharsets.UTF_8);
+                c.setFixedLengthStreamingMode(b.length);
+                try(java.io.OutputStream out=c.getOutputStream()){out.write(b);}
+            }
+            int status=c.getResponseCode();
+            InputStream stream=status>=200&&status<300?c.getInputStream():c.getErrorStream();
+            if(stream==null)throw new ApiException("Server HTTP "+status);
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            try(InputStream in=stream){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>131072)throw new Exception("Response too large");out.write(b,0,n);}}
+            JSONObject result=new JSONObject(new String(out.toByteArray(),StandardCharsets.UTF_8));
+            if(status<200||status>=300)throw new ApiException(result.optString("error","Server HTTP "+status));
+            return result;
+        }finally{c.disconnect();}
+    }
+    private static String random(int bytes){byte[] b=new byte[bytes];new SecureRandom().nextBytes(b);return Base64.encodeToString(b,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);}
+    private SecretKey key()throws Exception{
+        synchronized(LOCK){
+            KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+            if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
+            KeyGenerator gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
+            gen.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());
+            return gen.generateKey();
+        }
+    }
+    private void store(String name,String value)throws Exception{
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,key());
+        c.updateAAD(name.getBytes(StandardCharsets.UTF_8));
+        String encoded=Base64.encodeToString(c.getIV(),Base64.NO_WRAP)+"."+Base64.encodeToString(c.doFinal(value.getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);
+        if(!prefs.edit().putString(name,encoded).commit())throw new Exception("Save failed");
+    }
+    private String credential(String name)throws Exception{
+        String value=prefs.getString(name,null);if(value==null)return null;
+        String[] parts=value.split("\\.",2);
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE,key(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.DEFAULT)));
+        c.updateAAD(name.getBytes(StandardCharsets.UTF_8));
+        return new String(c.doFinal(Base64.decode(parts[1],Base64.DEFAULT)),StandardCharsets.UTF_8);
+    }
+}
