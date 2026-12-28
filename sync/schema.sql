@@ -31,3 +31,20 @@ CREATE TABLE IF NOT EXISTS sms_sync_state (
   last_upload INTEGER NOT NULL
 );
 INSERT OR IGNORE INTO schema_metadata(version) VALUES (3);
+
+CREATE TABLE IF NOT EXISTS sms_outbox (
+ id TEXT PRIMARY KEY,
+ device_id TEXT NOT NULL,
+ ciphertext TEXT NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('queued','claimed','submitted','failed','unknown','cancelled')),
+ created_at INTEGER NOT NULL,
+ updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sms_outbox_state ON sms_outbox(state,created_at);
+CREATE INDEX IF NOT EXISTS sms_outbox_device ON sms_outbox(device_id,created_at);
+CREATE TABLE IF NOT EXISTS phone_presence (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ last_seen INTEGER NOT NULL,
+ remote_enabled INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO schema_metadata(version) VALUES (4);
