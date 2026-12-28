@@ -88,7 +88,23 @@ export default {
     const inserted=await env.DB.prepare("INSERT OR IGNORE INTO sms_outbox(id,device_id,ciphertext,state,created_at,updated_at) SELECT ?,?,?,'queued',?,? WHERE (SELECT count(*) FROM sms_outbox WHERE created_at>?)<100 AND EXISTS(SELECT 1 FROM linked_devices WHERE id=? AND revoked_at IS NULL)").bind(b.id,device.id,b.data,now(),now(),now()-3600,device.id).run();
     return inserted.meta.changes?json({id:b.id,state:"queued"}):error(429,"Send limit reached or device revoked");
    }
+   if(method==="GET"&&path==="/api/contacts"){
+    const row=await env.DB.prepare("SELECT revision,ciphertext,updated_at FROM contact_snapshot WHERE id=1").first();
+    if(!row)return json({revision:null});
+    if(url.searchParams.get("revision")===row.revision)return json({revision:row.revision,unchanged:true});
+    return json(row);
+   }
    if(device.kind!=="phone")return error(403,"Phone authorization required");
+   if(method==="POST"&&path==="/api/contacts"){
+    const b=await body(request,800000);
+    if(!valid(b.revision)||typeof b.data!=="string"||b.data.length<40||b.data.length>750000||!/^[A-Za-z0-9_-]+$/.test(b.data))return error(400,"Invalid encrypted phonebook");
+    await env.DB.prepare("INSERT INTO contact_snapshot(id,revision,ciphertext,updated_at) VALUES(1,?,?,?) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,ciphertext=excluded.ciphertext,updated_at=excluded.updated_at").bind(b.revision,b.data,now()).run();
+    return json({ok:true});
+   }
+   if(method==="POST"&&path==="/api/contacts/clear"){
+    await env.DB.prepare("DELETE FROM contact_snapshot WHERE id=1").run();
+    return json({ok:true});
+   }
    if(method==="POST"&&path==="/api/phone/poll"){
     const b=await body(request);
     if(typeof b.enabled!=="boolean")return error(400,"Invalid state");
