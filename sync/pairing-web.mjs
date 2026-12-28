@@ -1,0 +1,40 @@
+export const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sonim Messages</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#17243a;font:15px system-ui,sans-serif}header{background:#2f6fed;color:white;padding:17px 24px;font-size:18px;font-weight:650}main{max-width:520px;margin:8vh auto;padding:24px;background:white;border:1px solid #dce3ed;border-radius:14px}h1{font-size:23px;margin:0 0 12px}p{line-height:1.55;color:#526176}label{display:block;font-weight:600;margin:16px 0 6px}input{width:100%;padding:12px;border:1px solid #aebaca;border-radius:8px;font:inherit}button{margin:16px 0 4px;padding:11px 18px;background:#2f6fed;color:white;border:0;border-radius:8px;font:inherit;cursor:pointer}button:disabled{opacity:.5}#status{white-space:pre-wrap}small{color:#64748b} [hidden]{display:none!important}
+</style><header>Sonim Messages</header><main><h1 id="heading">Link your computer</h1><section id="form"><p>Open Messaging → Settings → Linked devices on your Sonim. Generate a pairing code and enter it below.</p><label for="code">Pairing code</label><input id="code" type="password" autocomplete="off" spellcheck="false" maxlength="66"><label for="name">Computer name</label><input id="name" maxlength="60" value="Desktop"><button id="link">Link device</button></section><p id="status" role="status"></p><button id="logout" hidden>Forget this browser</button><p><small>This is a pairing preview. Message sync and sending are not yet enabled. Pairing lasts for this browser tab session.</small></p></main><script src="/pairing.js" defer></script></html>`;
+export const browserScript = `
+"use strict";
+const el=id=>document.getElementById(id);
+const status=s=>el("status").textContent=s;
+const random=n=>{const a=crypto.getRandomValues(new Uint8Array(n));return btoa(String.fromCharCode(...a)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");};
+let session=null;
+try{session=JSON.parse(sessionStorage.getItem("sonim.session.v1")||"null");}catch{}
+async function api(path,method="GET",body,token){
+ const headers={};if(token)headers.Authorization="Bearer "+token;
+ if(body)headers["Content-Type"]="application/json";
+ const r=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined,cache:"no-store",credentials:"omit",redirect:"error"});
+ const result=await r.json();if(!r.ok)throw new Error(result.error||"Request failed");return result;
+}
+function linked(name){
+ el("heading").textContent="Computer linked";el("form").hidden=true;el("logout").hidden=false;
+ status(name+" is authorized. Message synchronization will be enabled in a later version.");
+}
+el("link").addEventListener("click",async()=>{
+ const code=el("code").value.trim(),name=el("name").value.trim();
+ if(!/^[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$/.test(code)||!name){status("Enter the complete pairing code and a computer name.");return;}
+ el("link").disabled=true;
+ try{
+  const [ticket,key]=code.split(".");
+  const old=JSON.parse(sessionStorage.getItem("sonim.pending.v1")||"null");
+  const token=old&&old.ticket===ticket?old.token:random(32);
+  sessionStorage.setItem("sonim.pending.v1",JSON.stringify({ticket,token}));
+  const result=await api("/api/pair/redeem","POST",{ticket,token,name});
+  // The encryption key is never included in a request.
+  session={id:result.id,token,key};
+  sessionStorage.setItem("sonim.session.v1",JSON.stringify(session));
+  sessionStorage.removeItem("sonim.pending.v1");
+  el("code").value="";linked(name);
+ }catch(e){status(e.message);}finally{el("link").disabled=false;}
+});
+el("logout").addEventListener("click",()=>{sessionStorage.removeItem("sonim.session.v1");sessionStorage.removeItem("sonim.pending.v1");location.reload();});
+if(session&&session.token)api("/api/session","GET",null,session.token).then(r=>linked(r.name)).catch(()=>status("Could not verify previous session. Re-link if needed."));
+`;
