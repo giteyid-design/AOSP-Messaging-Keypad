@@ -84,6 +84,8 @@ public class LinkedDevicesActivity extends Activity {
             rows.add("Sync SMS history");
             rows.add("Automatic sync: "+(prefs.getBoolean("auto_sync",false)?"On":"Off"));
             rows.add("Desktop sending: "+(prefs.getBoolean("remote_send",false)?"On":"Off"));
+            rows.add("Contact sync: "+(prefs.getBoolean("contact_sync",false)?"On":"Off"));
+            rows.add("Refresh contacts now");
             for(int i=0;i<devices.length();i++){
                 JSONObject d=devices.optJSONObject(i);
                 rows.add(d==null?"Computer":d.optString("name","Computer")+"  ›");
@@ -121,8 +123,10 @@ public class LinkedDevicesActivity extends Activity {
         else if(i==2)confirmSync();
         else if(i==3)toggleAuto();
         else if(i==4)toggleSend();
+        else if(i==5)toggleContacts();
+        else if(i==6)refreshContacts();
         else{
-            JSONObject d=devices.optJSONObject(i-5);
+            JSONObject d=devices.optJSONObject(i-7);
             if(d==null)return;
             AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Unlink computer?")
                 .setMessage(d.optString("name","Computer"))
@@ -222,6 +226,30 @@ public class LinkedDevicesActivity extends Activity {
                 }catch(RuntimeException e){prefs.edit().putBoolean("remote_send",false).apply();render();toast("Could not start sync");}
             }).create();
         d.show();KeypadDialogs.confirmation(this,d);
+    }
+    private void refreshContacts(){
+        if(!prefs.getBoolean("contact_sync",false)){toast("Enable contact sync first");return;}
+        runTask(()->new JSONObject().put("count",new SmsSyncClient(this).syncContacts()),r->toast("Contact numbers synced: "+r.optInt("count")));
+    }
+    private void toggleContacts(){
+        if(prefs.getBoolean("contact_sync",false)){
+            prefs.edit().putBoolean("contact_sync",false).apply();render();
+            runTask(()->{new SmsSyncClient(this).clearContacts();return new JSONObject();},r->toast("Cloud contact snapshot removed"));
+            return;
+        }
+        if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.READ_CONTACTS},9132);return;
+        }
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Sync contacts?")
+            .setMessage("Share encrypted contact names and phone numbers with all linked computers. No other contact fields are uploaded. You can turn this off and remove the cloud copy.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Enable",(a,b)->{
+                prefs.edit().putBoolean("contact_sync",true).apply();render();refreshContacts();
+            }).create();
+        d.show();KeypadDialogs.confirmation(this,d);
+    }
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(requestCode,permissions,grants);
+        if(requestCode==9132&&grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)toggleContacts();
     }
     private void confirmSync(){
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Sync SMS history?")
