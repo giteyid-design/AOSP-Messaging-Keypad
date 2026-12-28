@@ -7,6 +7,7 @@ const json = (body,status=200) => Response.json(body,{status,headers});
 const error = (status,message) => json({error:message},status);
 const valid = (x,n=43) => typeof x==="string" && x.length===n && /^[A-Za-z0-9_-]+$/.test(x);
 const now = () => Math.floor(Date.now()/1000);
+let lastMaintenance=-1;
 async function hash(s) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))), b=>b.toString(16).padStart(2,"0")).join("");
 }
@@ -74,7 +75,7 @@ export default {
    if(method==="GET"&&path==="/api/outbox"){
     const presence=await env.DB.prepare("SELECT last_seen,remote_enabled FROM phone_presence WHERE id=1").first();
     if(device.kind!=="browser")return error(403,"Browser required");
-    const rows=await env.DB.prepare("SELECT id,state,created_at,updated_at FROM sms_outbox WHERE device_id=? ORDER BY created_at DESC LIMIT 50").bind(device.id).all();
+    const rows=await env.DB.prepare("SELECT id,state,created_at,updated_at FROM sms_outbox WHERE device_id=? ORDER BY created_at DESC LIMIT 8").bind(device.id).all();
     return json({commands:rows.results,online:!!presence&&presence.last_seen>now()-120,enabled:!!presence?.remote_enabled});
    }
    if(method==="POST"&&path==="/api/outbox"){
@@ -89,10 +90,11 @@ export default {
     return inserted.meta.changes?json({id:b.id,state:"queued"}):error(429,"Send limit reached or device revoked");
    }
    if(method==="GET"&&path==="/api/contacts"){
-    const row=await env.DB.prepare("SELECT revision,ciphertext,updated_at FROM contact_snapshot WHERE id=1").first();
+    const row=await env.DB.prepare("SELECT revision,updated_at FROM contact_snapshot WHERE id=1").first();
     if(!row)return json({revision:null});
     if(url.searchParams.get("revision")===row.revision)return json({revision:row.revision,unchanged:true});
-    return json(row);
+    const full=await env.DB.prepare("SELECT revision,ciphertext,updated_at FROM contact_snapshot WHERE id=1").first();
+    return json(full||{revision:null});
    }
    if(device.kind!=="phone")return error(403,"Phone authorization required");
    if(method==="POST"&&path==="/api/contacts"){
@@ -108,14 +110,22 @@ export default {
    if(method==="POST"&&path==="/api/phone/poll"){
     const b=await body(request);
     if(typeof b.enabled!=="boolean")return error(400,"Invalid state");
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO phone_presence(id,last_seen,remote_enabled) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,remote_enabled=excluded.remote_enabled").bind(now(),b.enabled?1:0),
-      env.DB.prepare("UPDATE sms_outbox SET state='cancelled',updated_at=? WHERE state='queued' AND (created_at<? OR device_id IN (SELECT id FROM linked_devices WHERE revoked_at IS NOT NULL))").bind(now(),now()-86400),
-      env.DB.prepare("UPDATE sms_outbox SET state='unknown',updated_at=? WHERE state='claimed' AND updated_at<?").bind(now(),now()-600),
-      env.DB.prepare("DELETE FROM sms_outbox WHERE created_at<? AND state NOT IN ('queued','claimed')").bind(now()-604800)
-    ]);
+    const current=await env.DB.prepare("SELECT last_seen,remote_enabled FROM phone_presence WHERE id=1").first();
+    if(!current||current.remote_enabled!==(b.enabled?1:0)||current.last_seen<=now()-60){
+      await env.DB.prepare("INSERT INTO phone_presence(id,last_seen,remote_enabled) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,remote_enabled=excluded.remote_enabled").bind(now(),b.enabled?1:0).run();
+    }
+    // Maintenance is limited to once per five-minute time bucket per Worker isolate.
+    const bucket=Math.floor(now()/300);
+    if(lastMaintenance!==bucket){
+      await env.DB.batch([
+        env.DB.prepare("UPDATE sms_outbox SET state='cancelled',updated_at=? WHERE state='queued' AND (created_at<? OR device_id IN (SELECT id FROM linked_devices WHERE revoked_at IS NOT NULL))").bind(now(),now()-86400),
+        env.DB.prepare("UPDATE sms_outbox SET state='unknown',updated_at=? WHERE state='claimed' AND updated_at<?").bind(now(),now()-600),
+        env.DB.prepare("DELETE FROM sms_outbox WHERE created_at<? AND state NOT IN ('queued','claimed')").bind(now()-604800)
+      ]);
+      lastMaintenance=bucket;
+    }
     if(!b.enabled)return json({commands:[]});
-    const rows=await env.DB.prepare("SELECT id,device_id,ciphertext FROM sms_outbox WHERE state='queued' ORDER BY created_at LIMIT 5").all();
+    const rows=await env.DB.prepare("SELECT id,device_id,ciphertext FROM sms_outbox WHERE state='queued' AND created_at>? AND EXISTS(SELECT 1 FROM linked_devices WHERE id=sms_outbox.device_id AND revoked_at IS NULL) ORDER BY created_at LIMIT 5").bind(now()-86400).all();
     return json({commands:rows.results});
    }
    if(method==="POST"&&path==="/api/phone/claim"){
@@ -136,10 +146,12 @@ export default {
     if(!Array.isArray(b.records)||b.records.length>50)return error(400,"Invalid batch");
     const records=b.records;
     if(records.some(r=>!r||!valid(r.id)||typeof r.data!=="string"||r.data.length<40||r.data.length>24000||!/^[A-Za-z0-9_-]+$/.test(r.data)))return error(400,"Invalid encrypted record");
-    const existing=await env.DB.prepare("SELECT count(*) AS n FROM encrypted_sms").first();
-    if(existing.n+records.length>50000)return error(507,"SMS storage limit reached");
+    // MAX(seq) uses the INTEGER PRIMARY KEY index endpoint, not a table scan.
+    const existing=await env.DB.prepare("SELECT seq FROM encrypted_sms ORDER BY seq DESC LIMIT 1").first();
+    if((existing?.seq||0)>=1000000)return error(507,"SMS sequence safety limit reached");
+    if(!records.length)return json({accepted:0});
     await env.DB.batch([
-      ...records.map(r=>env.DB.prepare("INSERT OR IGNORE INTO encrypted_sms(record_id,ciphertext) VALUES(?,?)").bind(r.id,r.data)),
+      ...records.map(r=>env.DB.prepare("INSERT INTO encrypted_sms(record_id,ciphertext) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM encrypted_sms WHERE record_id=?) ON CONFLICT(record_id) DO NOTHING").bind(r.id,r.data,r.id)),
       env.DB.prepare("INSERT INTO sms_sync_state(id,last_upload) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET last_upload=excluded.last_upload").bind(now())
     ]);
     return json({accepted:records.length});
@@ -164,6 +176,11 @@ export default {
     return json({ok:true});
    }
    return error(404,"Not found");
-  }catch(e){return typeof e==="number"?error(e,"Invalid request"):error(503,"Service unavailable");}
+  }catch(e){
+    if(typeof e==="number")return error(e,"Invalid request");
+    const description=String(e?.message||"");
+    const quota=/limit|quota|exceeded/i.test(description);
+    return Response.json({error:quota?"Cloudflare database limit reached; retry after quota reset":"Service unavailable"},{status:503,headers:{...headers,"Retry-After":quota?"900":"60"}});
+  }
  }
 };
