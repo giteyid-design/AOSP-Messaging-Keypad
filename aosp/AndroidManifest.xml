@@ -519,6 +519,10 @@
         </activity>
 
         <service android:name="androidx.appcompat.mms.MmsService"/>
+        <activity android:name=".ui.appsettings.LinkedDevicesActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:label="Linked devices" />
     </application>
 
 </manifest>
