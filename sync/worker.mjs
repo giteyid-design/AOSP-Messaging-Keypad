@@ -71,7 +71,50 @@ export default {
     const state=await env.DB.prepare("SELECT last_upload FROM sms_sync_state WHERE id=1").first();
     return json({records:rows.results,lastUpload:state?.last_upload||null});
    }
+   if(method==="GET"&&path==="/api/outbox"){
+    const presence=await env.DB.prepare("SELECT last_seen,remote_enabled FROM phone_presence WHERE id=1").first();
+    if(device.kind!=="browser")return error(403,"Browser required");
+    const rows=await env.DB.prepare("SELECT id,state,created_at,updated_at FROM sms_outbox WHERE device_id=? ORDER BY created_at DESC LIMIT 50").bind(device.id).all();
+    return json({commands:rows.results,online:!!presence&&presence.last_seen>now()-120,enabled:!!presence?.remote_enabled});
+   }
+   if(method==="POST"&&path==="/api/outbox"){
+    if(device.kind!=="browser")return error(403,"Browser required");
+    const b=await body(request,12000);
+    if(!valid(b.id,22)||typeof b.data!=="string"||b.data.length<40||b.data.length>10000||!/^[A-Za-z0-9_-]+$/.test(b.data))return error(400,"Invalid encrypted command");
+    const prior=await env.DB.prepare("SELECT device_id,state,ciphertext FROM sms_outbox WHERE id=?").bind(b.id).first();
+    if(prior)return prior.device_id===device.id&&prior.ciphertext===b.data?json({id:b.id,state:prior.state}):error(409,"Command ID conflict");
+    const presence=await env.DB.prepare("SELECT remote_enabled FROM phone_presence WHERE id=1").first();
+    if(!presence?.remote_enabled)return error(409,"Enable desktop sending on the phone first");
+    const inserted=await env.DB.prepare("INSERT OR IGNORE INTO sms_outbox(id,device_id,ciphertext,state,created_at,updated_at) SELECT ?,?,?,'queued',?,? WHERE (SELECT count(*) FROM sms_outbox WHERE created_at>?)<100 AND EXISTS(SELECT 1 FROM linked_devices WHERE id=? AND revoked_at IS NULL)").bind(b.id,device.id,b.data,now(),now(),now()-3600,device.id).run();
+    return inserted.meta.changes?json({id:b.id,state:"queued"}):error(429,"Send limit reached or device revoked");
+   }
    if(device.kind!=="phone")return error(403,"Phone authorization required");
+   if(method==="POST"&&path==="/api/phone/poll"){
+    const b=await body(request);
+    if(typeof b.enabled!=="boolean")return error(400,"Invalid state");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO phone_presence(id,last_seen,remote_enabled) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,remote_enabled=excluded.remote_enabled").bind(now(),b.enabled?1:0),
+      env.DB.prepare("UPDATE sms_outbox SET state='cancelled',updated_at=? WHERE state='queued' AND (created_at<? OR device_id IN (SELECT id FROM linked_devices WHERE revoked_at IS NOT NULL))").bind(now(),now()-86400),
+      env.DB.prepare("UPDATE sms_outbox SET state='unknown',updated_at=? WHERE state='claimed' AND updated_at<?").bind(now(),now()-600),
+      env.DB.prepare("DELETE FROM sms_outbox WHERE created_at<? AND state NOT IN ('queued','claimed')").bind(now()-604800)
+    ]);
+    if(!b.enabled)return json({commands:[]});
+    const rows=await env.DB.prepare("SELECT id,device_id,ciphertext FROM sms_outbox WHERE state='queued' ORDER BY created_at LIMIT 5").all();
+    return json({commands:rows.results});
+   }
+   if(method==="POST"&&path==="/api/phone/claim"){
+    const b=await body(request);
+    if(!valid(b.id,22))return error(400,"Invalid command");
+    const r=await env.DB.prepare("UPDATE sms_outbox SET state='claimed',updated_at=? WHERE id=? AND state='queued' AND created_at>? AND EXISTS(SELECT 1 FROM linked_devices WHERE id=sms_outbox.device_id AND revoked_at IS NULL)").bind(now(),b.id,now()-86400).run();
+    return json({claimed:!!r.meta.changes});
+   }
+   if(method==="POST"&&path==="/api/phone/result"){
+    const b=await body(request);
+    if(!valid(b.id,22)||!["submitted","failed","unknown"].includes(b.state))return error(400,"Invalid result");
+    await env.DB.prepare("UPDATE sms_outbox SET state=?,updated_at=? WHERE id=? AND state IN ('claimed','unknown')").bind(b.state,now(),b.id).run();
+    return json({ok:true});
+   }
+
    if(method==="POST"&&path==="/api/sms/upload"){
     const b=await body(request,262144);
     if(!Array.isArray(b.records)||b.records.length>50)return error(400,"Invalid batch");
