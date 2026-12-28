@@ -1,0 +1,89 @@
+package com.android.messaging.ui.appsettings;
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.telephony.SmsManager;
+import android.util.Base64;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.concurrent.*;
+import javax.crypto.Cipher;
+import javax.crypto.spec.*;
+import org.json.*;
+
+public class SmsSyncService extends Service {
+    private ScheduledExecutorService executor;
+    private SmsSyncClient client;
+    private volatile boolean stopped;
+    private static final String CHANNEL="sonim_sync";
+    public static void start(Context c){c.startForegroundService(new Intent(c,SmsSyncService.class));}
+    @Override public void onCreate(){
+        super.onCreate();
+        client=new SmsSyncClient(this);
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Desktop SMS sync",NotificationManager.IMPORTANCE_LOW));
+        PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,LinkedDevicesActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+        startForeground(9130,new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("Messaging sync enabled").setContentText("Linked computers · SMS").setContentIntent(open).setOngoing(true).build());
+        executor=Executors.newSingleThreadScheduledExecutor();
+        executor.scheduleWithFixedDelay(this::tick,0,20,TimeUnit.SECONDS);
+    }
+    @Override public int onStartCommand(Intent i,int flags,int startId){return START_STICKY;}
+    @Override public IBinder onBind(Intent i){return null;}
+    @Override public void onDestroy(){stopped=true;if(executor!=null)executor.shutdownNow();super.onDestroy();}
+    private boolean enabled(){return !stopped&&client.prefs.getBoolean("auto_sync",false)&&client.eligible();}
+    private void tick(){
+        if(!enabled()){stopSelf();return;}
+        try{
+            String token=client.credential("token");
+            if(token==null){stopSelf();return;}
+            // Poll first, independently of history upload errors.
+            boolean remote=client.prefs.getBoolean("remote_send",false);
+            JSONObject poll=SmsSyncClient.request("/api/phone/poll",new JSONObject().put("enabled",remote),token);
+            JSONArray commands=poll.optJSONArray("commands");
+            if(remote&&commands!=null)for(int i=0;i<commands.length()&&enabled()&&client.prefs.getBoolean("remote_send",false);i++) dispatch(commands.getJSONObject(i),token);
+            if(enabled())client.syncSms(true);
+        }catch(Exception ignored){/* no message contents or credentials in logs; next poll retries */}
+    }
+    private void dispatch(JSONObject cmd,String token)throws Exception{
+        String id=cmd.getString("id");
+        // Claim before invoking the carrier API. A lost response must never trigger automatic resend.
+        if(!SmsSyncClient.request("/api/phone/claim",new JSONObject().put("id",id),token).optBoolean("claimed"))return;
+        String state="failed";
+        try{
+            byte[] bytes=Base64.decode(cmd.getString("ciphertext"),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
+            if(bytes.length<29)throw new Exception("Invalid ciphertext");
+            byte[] key=Base64.decode(client.credential("content_key"),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
+            Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key,"AES"),new GCMParameterSpec(128,java.util.Arrays.copyOfRange(bytes,0,12)));
+            c.updateAAD(("send-v1:"+id+":"+cmd.getString("device_id")).getBytes(StandardCharsets.UTF_8));
+            JSONObject plain=new JSONObject(new String(c.doFinal(java.util.Arrays.copyOfRange(bytes,12,bytes.length)),StandardCharsets.UTF_8));
+            String number=plain.getString("address"),body=plain.getString("body");
+            if(!number.matches("[+]?[0-9]{3,20}")||body.trim().isEmpty()||body.length()>1600)throw new Exception("Invalid SMS");
+            if(!enabled()||!client.prefs.getBoolean("remote_send",false))throw new Exception("Disabled");
+            SmsManager sms=SmsManager.getDefault();
+            ArrayList<String> parts=sms.divideMessage(body);
+            if(parts.size()>25)throw new Exception("Too many parts");
+            // Mark uncertain before handing over to Android; never retry an ambiguous submission.
+            state="unknown";
+            if(parts.size()==1)sms.sendTextMessage(number,null,body,null,null);
+            else sms.sendMultipartTextMessage(number,null,parts,null,null);
+            state="submitted";
+            // The default SMS app is responsible for persisting messages sent via SmsManager.
+            ContentValues values=new ContentValues();
+            values.put("address",number);values.put("body",body);values.put("date",System.currentTimeMillis());
+            values.put("type",android.provider.Telephony.Sms.MESSAGE_TYPE_SENT);values.put("read",1);
+            values.put("thread_id",android.provider.Telephony.Threads.getOrCreateThreadId(this,number));
+            getContentResolver().insert(android.provider.Telephony.Sms.Sent.CONTENT_URI,values);
+        }catch(Exception ignored){}
+        SmsSyncClient.request("/api/phone/result",new JSONObject().put("id",id).put("state",state),token);
+    }
+    public static class BootReceiver extends BroadcastReceiver{
+        @Override public void onReceive(Context c,Intent i){
+            if(("android.intent.action.BOOT_COMPLETED".equals(i.getAction())||"android.intent.action.MY_PACKAGE_REPLACED".equals(i.getAction()))
+              && c.getSharedPreferences("sonim_sync_v1",MODE_PRIVATE).getBoolean("auto_sync",false)){
+                try{start(c);}catch(RuntimeException ignored){}
+            }
+        }
+    }
+}
