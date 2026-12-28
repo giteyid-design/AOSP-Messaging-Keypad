@@ -1,0 +1,14 @@
+{
+  "name": "sonim-messaging-sync",
+  "main": "worker.mjs",
+  "compatibility_date": "2025-05-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sonim-messaging-sync",
+      "database_id": "REPLACE_AT_DEPLOY"
+    }
+  ]
+}
