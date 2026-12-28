@@ -86,8 +86,7 @@ public class ConversationActivity extends BugleActionBarActivity
         }
         if (mUiState != null && mUiState.shouldShowContactPickerFragment()) {
             final ContactPickerFragment contact = getContactPicker();
-            return new String[]{"Menu", contact != null && contact.keypadContactListFocused()
-                    ? "Select" : "Contacts", "Next"};
+            return contact != null ? contact.keypadLabels() : new String[]{"Menu", "Contacts", " "};
         }
         if (fragment == null || !fragment.isBound()) return new String[]{"Menu", " ", " "};
         if (getActionMode() != null) return new String[]{"Cancel", " ", "Options"};
@@ -118,7 +117,7 @@ public class ConversationActivity extends BugleActionBarActivity
         }
         if (mUiState != null && mUiState.shouldShowContactPickerFragment()) {
             final ContactPickerFragment contact = getContactPicker();
-            if (slot == 0) showKeypadMenu();
+            if (contact != null && slot == 0) contact.keypadMenu();
             if (contact != null && slot == 1) contact.keypadContacts();
             if (contact != null && slot == 2) contact.keypadNext();
             return;
@@ -151,6 +150,13 @@ public class ConversationActivity extends BugleActionBarActivity
         if (picker != null && picker.isOpen() && picker.keypadDispatch(event)) {
             updateNativeSoftkeys(true);
             return true;
+        }
+        if (mUiState != null && mUiState.shouldShowContactPickerFragment()) {
+            final ContactPickerFragment contact = getContactPicker();
+            if (contact != null && contact.keypadDispatch(event)) {
+                updateNativeSoftkeys(true);
+                return true;
+            }
         }
         final boolean reading = fragment != null && fragment.isBound() &&
                 !fragment.keypadIsComposing() && (picker == null || !picker.isOpen()) &&
