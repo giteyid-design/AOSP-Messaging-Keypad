@@ -10,12 +10,19 @@ const el=id=>document.getElementById(id);
 const status=s=>el("status").textContent=s;
 const random=n=>{const a=crypto.getRandomValues(new Uint8Array(n));return btoa(String.fromCharCode(...a)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");};
 let session=null;
+let retryAt=0, apiFailures=0;
 try{session=JSON.parse(sessionStorage.getItem("sonim.session.v1")||"null");}catch{}
 async function api(path,method="GET",body,token){
+ if(Date.now()<retryAt)throw new Error("Server temporarily unavailable; automatic retry paused");
  const headers={};if(token)headers.Authorization="Bearer "+token;
  if(body)headers["Content-Type"]="application/json";
  const r=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined,cache:"no-store",credentials:"omit",redirect:"error"});
- const result=await r.json();if(!r.ok)throw new Error(result.error||"Request failed");return result;
+ if(r.status===429||r.status>=500){
+  apiFailures=Math.min(apiFailures+1,6);
+  retryAt=Date.now()+Math.min(900000,Math.max(30000*2**apiFailures,Number(r.headers.get("Retry-After")||0)*1000));
+  throw new Error("Server temporarily unavailable; automatic retry paused");
+ }
+ const result=await r.json();if(!r.ok)throw new Error(result.error||"Request failed");apiFailures=0;retryAt=0;return result;
 }
 function linked(name){
  el("heading").textContent="Computer linked";el("form").hidden=true;el("logout").hidden=false;
@@ -162,7 +169,8 @@ el("newThread").addEventListener("click",()=>{
 el("destination").addEventListener("input",renderSuggestions);
 el("refresh").addEventListener("click",()=>{refreshHistory();refreshContacts();refreshOutbox();});
 el("search").addEventListener("input",renderHistory);
-setInterval(()=>{if(session&&!document.hidden){refreshHistory();refreshOutbox();refreshContacts();}},15000);
+let lastContactPoll=0;
+setInterval(()=>{if(session&&!document.hidden){refreshHistory();refreshOutbox();if(Date.now()-lastContactPoll>=300000){lastContactPoll=Date.now();refreshContacts();}}},30000);
 
 const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
 async function refreshOutbox(){
