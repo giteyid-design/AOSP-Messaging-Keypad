@@ -48,3 +48,12 @@ CREATE TABLE IF NOT EXISTS phone_presence (
  remote_enabled INTEGER NOT NULL
 );
 INSERT OR IGNORE INTO schema_metadata(version) VALUES (4);
+
+-- One atomic encrypted phonebook snapshot, replaced rather than appended.
+CREATE TABLE IF NOT EXISTS contact_snapshot (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ revision TEXT NOT NULL,
+ ciphertext TEXT NOT NULL,
+ updated_at INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO schema_metadata(version) VALUES (5);
