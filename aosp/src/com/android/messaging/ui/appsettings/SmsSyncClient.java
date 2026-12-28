@@ -28,7 +28,11 @@ final class SmsSyncClient {
     boolean eligible(){return context.getPackageName().equals(android.provider.Telephony.Sms.getDefaultSmsPackage(context))
         && context.checkSelfPermission(android.Manifest.permission.READ_SMS)==android.content.pm.PackageManager.PERMISSION_GRANTED
         && context.checkSelfPermission(android.Manifest.permission.SEND_SMS)==android.content.pm.PackageManager.PERMISSION_GRANTED;}
+    private static final Object SMS_LOCK=new Object();
     JSONObject syncSms(boolean incremental) throws Exception {
+        synchronized(SMS_LOCK){return syncSmsLocked(incremental);}
+    }
+    private JSONObject syncSmsLocked(boolean incremental) throws Exception {
         final String token=credential("token"), contentKey=credential("content_key");
         if(token==null||contentKey==null)throw new ApiException("Phone credentials unavailable");
         if(context.checkSelfPermission(android.Manifest.permission.READ_SMS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
@@ -43,6 +47,15 @@ final class SmsSyncClient {
         int count=0, size=0;
         long since=incremental?prefs.getLong("last_scan",0):0;
         long scanStarted=System.currentTimeMillis();
+        // Persist only keyed record IDs, never plaintext SMS. Keep a rolling window
+        // to cover recently sent rows that transition from pending to sent.
+        SharedPreferences ledger=context.getSharedPreferences("sonim_sms_uploaded_v2",Context.MODE_PRIVATE);
+        if(incremental&&since>0&&scanStarted-since>86400000)since=0;
+        long cutoff=scanStarted-86400000;
+        SharedPreferences.Editor cleanup=ledger.edit();
+        for(java.util.Map.Entry<String,?> e:ledger.getAll().entrySet())
+            if(e.getValue() instanceof Long && ((Long)e.getValue())<cutoff)cleanup.remove(e.getKey());
+        cleanup.apply();
         JSONArray batch=new JSONArray();
         final String[] columns={"_id","address","body","date","type","thread_id"};
         try(android.database.Cursor cursor=context.getContentResolver().query(android.provider.Telephony.Sms.CONTENT_URI,columns,
@@ -53,6 +66,7 @@ final class SmsSyncClient {
                 String address=cursor.getString(1), message=cursor.getString(2);
                 if(address==null||message==null)continue;
                 String id=Base64.encodeToString(mac.doFinal(("sms-id-v1:"+localId).getBytes(StandardCharsets.UTF_8)),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
+                if(incremental&&ledger.contains(id))continue;
                 JSONObject plain=new JSONObject().put("address",address).put("body",message)
                     .put("date",cursor.getLong(3)).put("outgoing",cursor.getInt(4)==2)
                     .put("thread",cursor.getString(5));
@@ -67,17 +81,23 @@ final class SmsSyncClient {
                 String data=Base64.encodeToString(combined,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
                 if(data.length()>24000)continue;
                 if(batch.length()>=40||size+data.length()>180000){
-                    request("/api/sms/upload",new JSONObject().put("records",batch),token);
+                    uploadAndRemember(batch,token,ledger,scanStarted);
                     batch=new JSONArray();size=0;
                 }
                 batch.put(new JSONObject().put("id",id).put("data",data));size+=data.length()+100;count++;
             }
         }
-        if(batch.length()>0||!incremental)request("/api/sms/upload",new JSONObject().put("records",batch),token);
+        if(batch.length()>0)uploadAndRemember(batch,token,ledger,scanStarted);
         prefs.edit().putLong("last_scan",scanStarted).apply();
         return new JSONObject().put("count",count);
     }
 
+    private void uploadAndRemember(JSONArray batch,String token,SharedPreferences ledger,long timestamp)throws Exception{
+        request("/api/sms/upload",new JSONObject().put("records",batch),token);
+        SharedPreferences.Editor editor=ledger.edit();
+        for(int i=0;i<batch.length();i++)editor.putLong(batch.getJSONObject(i).getString("id"),timestamp);
+        editor.commit();
+    }
     static final Object CONTACT_LOCK=new Object();
     int syncContacts() throws Exception {
         synchronized(CONTACT_LOCK){
