@@ -110,6 +110,14 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
     private CustomHeaderViewPager mCustomHeaderViewPager;
     private AllContactsListViewHolder mAllContactsListViewHolder;
     private FrequentContactsListViewHolder mFrequentContactsListViewHolder;
+    private android.widget.LinearLayout mKeypadPanel;
+    private android.widget.EditText mKeypadSearch;
+    private android.widget.TextView mKeypadSummary;
+    private android.widget.ListView mKeypadList;
+    private android.widget.BaseAdapter mKeypadAdapter;
+    private final ArrayList<com.android.ex.chips.RecipientEntry> mKeypadAll = new ArrayList<>();
+    private final ArrayList<com.android.ex.chips.RecipientEntry> mKeypadVisible = new ArrayList<>();
+    private int mKeypadPosition = 0;
     private View mRootView;
     private View mPendingExplodeView;
     private View mComposeDivider;
@@ -203,6 +211,7 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
 
         mComposeDivider = view.findViewById(R.id.compose_contact_divider);
         mRootView = view;
+        buildKeypadPicker((android.widget.LinearLayout) view);
         return view;
     }
 
@@ -270,6 +279,19 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
     public void onAllContactsCursorUpdated(final Cursor data) {
         mBinding.ensureBound();
         mAllContactsListViewHolder.onContactsCursorUpdated(data);
+        mKeypadAll.clear();
+        if (data != null && !data.isClosed()) {
+            final int old = data.getPosition();
+            try {
+                for (int i = 0; i < data.getCount(); i++) {
+                    if (!data.moveToPosition(i)) continue;
+                    final ContactListItemData item = DataModel.get().createContactListItemData();
+                    item.bind(data, null);
+                    if (item.getRecipientEntry() != null) mKeypadAll.add(item.getRecipientEntry());
+                }
+            } finally { data.moveToPosition(old); }
+        }
+        refreshKeypadContacts(false);
     }
 
     @Override // From ContactPickerDataListener
@@ -361,7 +383,6 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
                     mCustomHeaderViewPager.setVisibility(View.VISIBLE);
                     mComposeDivider.setVisibility(View.INVISIBLE);
                     mRecipientTextView.setEnabled(true);
-                    showImeKeyboard();
                     break;
 
                 case MODE_CHIPS_ONLY:
@@ -418,6 +439,17 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
                     break;
             }
             updateTextInputButtonsVisibility();
+            final boolean compact = mContactPickingMode == MODE_PICK_INITIAL_CONTACT;
+            if (mKeypadPanel != null) {
+                mKeypadPanel.setVisibility(compact ? View.VISIBLE : View.GONE);
+                mToolbar.setVisibility(compact ? View.GONE : View.VISIBLE);
+                ((View) mCustomHeaderViewPager.getParent()).setVisibility(compact ? View.GONE : View.VISIBLE);
+                if (compact) {
+                    refreshKeypadContacts(false);
+                    updateKeypadSummary();
+                    mKeypadSearch.requestFocus();
+                }
+            }
         }
     }
 
@@ -439,6 +471,266 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
         }
     }
 
+    private int keypadDp(int n) {
+        return Math.round(n * getResources().getDisplayMetrics().density);
+    }
+
+    private boolean keypadCompact() {
+        return mKeypadPanel != null && mKeypadPanel.isShown();
+    }
+
+    private android.widget.TextView keypadText(String value, int size, int color) {
+        final android.widget.TextView v = new android.widget.TextView(getActivity());
+        v.setText(value);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        v.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        return v;
+    }
+
+    private void buildKeypadPicker(android.widget.LinearLayout root) {
+        mKeypadPanel = new android.widget.LinearLayout(getActivity());
+        mKeypadPanel.setOrientation(android.widget.LinearLayout.VERTICAL);
+        mKeypadPanel.setBackgroundColor(0xFFF5F7FA);
+        mKeypadPanel.setVisibility(View.GONE);
+        root.addView(mKeypadPanel, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
+        final android.widget.TextView title = keypadText("New message", 14, 0xFFFFFFFF);
+        title.setBackgroundColor(0xFF2F6FED);
+        title.setPadding(keypadDp(8), 0, keypadDp(8), 0);
+        mKeypadPanel.addView(title, new android.widget.LinearLayout.LayoutParams(-1, keypadDp(30)));
+
+        mKeypadSummary = keypadText("To: No recipients", 11, 0xFF34445B);
+        mKeypadSummary.setPadding(keypadDp(7), 0, keypadDp(7), 0);
+        mKeypadPanel.addView(mKeypadSummary, new android.widget.LinearLayout.LayoutParams(-1, keypadDp(23)));
+
+        mKeypadSearch = new android.widget.EditText(getActivity());
+        mKeypadSearch.setSingleLine(true);
+        mKeypadSearch.setTextSize(13);
+        mKeypadSearch.setTextColor(0xFF17243A);
+        mKeypadSearch.setHintTextColor(0xFF64748B);
+        mKeypadSearch.setHint("Search or enter number");
+        mKeypadSearch.setInputType(InputType.TYPE_CLASS_TEXT);
+        mKeypadSearch.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        mKeypadSearch.setBackgroundResource(R.drawable.keypad_compose_field);
+        mKeypadSearch.setPadding(keypadDp(8), 0, keypadDp(8), 0);
+        final android.widget.LinearLayout.LayoutParams searchParams =
+                new android.widget.LinearLayout.LayoutParams(-1, keypadDp(30));
+        searchParams.setMargins(keypadDp(4), 0, keypadDp(4), keypadDp(3));
+        mKeypadPanel.addView(mKeypadSearch, searchParams);
+
+        mKeypadList = new android.widget.ListView(getActivity());
+        mKeypadList.setFocusable(true);
+        mKeypadList.setFocusableInTouchMode(true);
+        mKeypadList.setItemsCanFocus(false);
+        mKeypadList.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        mKeypadList.setSelector(R.drawable.keypad_contact_selector);
+        mKeypadList.setDrawSelectorOnTop(true);
+        mKeypadList.setDivider(new android.graphics.drawable.ColorDrawable(0xFFE5E7EB));
+        mKeypadList.setDividerHeight(keypadDp(1));
+        mKeypadPanel.addView(mKeypadList, new android.widget.LinearLayout.LayoutParams(-1, 0, 1));
+        mKeypadAdapter = new android.widget.BaseAdapter() {
+            @Override public int getCount() { return mKeypadVisible.size(); }
+            @Override public Object getItem(int p) { return mKeypadVisible.get(p); }
+            @Override public long getItemId(int p) { return p; }
+            @Override public View getView(int p, View recycled, ViewGroup parent) {
+                final com.android.ex.chips.RecipientEntry entry = mKeypadVisible.get(p);
+                final android.widget.LinearLayout row = new android.widget.LinearLayout(getActivity());
+                row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                row.setPadding(keypadDp(7), keypadDp(2), keypadDp(7), keypadDp(2));
+                row.setMinimumHeight(keypadDp(35));
+                final boolean selected = keypadIsSelected(entry);
+                row.setBackgroundColor(selected ? 0xFFE1EDFF : 0xFFFFFFFF);
+                final android.widget.LinearLayout words = new android.widget.LinearLayout(getActivity());
+                words.setOrientation(android.widget.LinearLayout.VERTICAL);
+                final String name = com.android.messaging.util.ContactRecipientEntryUtils.getDisplayNameForContactList(entry);
+                final android.widget.TextView primary = keypadText(name, 13, 0xFF17243A);
+                primary.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
+                words.addView(primary);
+                final String number = entry.getDestination();
+                if (!TextUtils.equals(name, number)) words.addView(keypadText(number, 10, 0xFF526176));
+                row.addView(words, new android.widget.LinearLayout.LayoutParams(0, -2, 1));
+                final android.widget.TextView check = keypadText(selected ? "✓" : "", 16, 0xFF2F6FED);
+                check.setGravity(android.view.Gravity.CENTER);
+                row.addView(check, new android.widget.LinearLayout.LayoutParams(keypadDp(22), -2));
+                return row;
+            }
+        };
+        mKeypadList.setAdapter(mKeypadAdapter);
+        mKeypadList.setOnItemClickListener((parent, row, position, id) -> keypadToggleRecipient(position));
+        mKeypadSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { refreshKeypadContacts(true); }
+        });
+        mKeypadSearch.setOnEditorActionListener((v, action, event) -> {
+            if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                keypadContacts(); return true;
+            }
+            return false;
+        });
+        refreshKeypadContacts(false);
+    }
+
+    private boolean keypadIsSelected(com.android.ex.chips.RecipientEntry entry) {
+        return mRecipientTextView != null && mRecipientTextView.getSelectedDestinations().contains(
+                PhoneUtils.getDefault().getCanonicalBySystemLocale(entry.getDestination()));
+    }
+
+    private String keypadQuery() {
+        return mKeypadSearch == null ? "" : mKeypadSearch.getText().toString().trim();
+    }
+
+    private boolean keypadValidNumber() {
+        final String q = keypadQuery();
+        return !q.isEmpty() && PhoneUtils.isValidSmsMmsDestination(q);
+    }
+
+    private void refreshKeypadContacts(boolean reset) {
+        if (mKeypadAdapter == null) return;
+        final String query = keypadQuery();
+        final String lower = query.toLowerCase(java.util.Locale.ROOT);
+        final String digits = query.replaceAll("[^0-9]", "");
+        mKeypadVisible.clear();
+        if (keypadValidNumber()) mKeypadVisible.add(
+                com.android.messaging.util.ContactRecipientEntryUtils.constructSendToDestinationEntry(query));
+        for (com.android.ex.chips.RecipientEntry entry : mKeypadAll) {
+            final String name = com.android.messaging.util.ContactRecipientEntryUtils.getDisplayNameForContactList(entry);
+            final String number = entry.getDestination();
+            if (query.isEmpty() || (name != null && name.toLowerCase(java.util.Locale.ROOT).contains(lower))
+                    || (number != null && (number.toLowerCase(java.util.Locale.ROOT).contains(lower)
+                    || (!digits.isEmpty() && number.replaceAll("[^0-9]", "").contains(digits))))) {
+                mKeypadVisible.add(entry);
+            }
+        }
+        if (reset) mKeypadPosition = 0;
+        mKeypadPosition = Math.max(0, Math.min(mKeypadPosition, mKeypadVisible.size() - 1));
+        mKeypadAdapter.notifyDataSetChanged();
+        if (mKeypadList.hasFocus() && !mKeypadVisible.isEmpty()) mKeypadList.setSelection(mKeypadPosition);
+    }
+
+    private void keypadToggleRecipient(int position) {
+        if (position < 0 || position >= mKeypadVisible.size()) return;
+        mKeypadPosition = position;
+        final com.android.ex.chips.RecipientEntry entry = mKeypadVisible.get(position);
+        if (keypadIsSelected(entry)) {
+            final com.android.ex.chips.recipientchip.DrawableRecipientChip[] chips =
+                    mRecipientTextView.getText().getSpans(0, mRecipientTextView.length(),
+                    com.android.ex.chips.recipientchip.DrawableRecipientChip.class);
+            final String canonical = PhoneUtils.getDefault().getCanonicalBySystemLocale(entry.getDestination());
+            for (com.android.ex.chips.recipientchip.DrawableRecipientChip chip : chips) {
+                if (chip.getEntry() != null && TextUtils.equals(canonical,
+                        PhoneUtils.getDefault().getCanonicalBySystemLocale(chip.getEntry().getDestination()))) {
+                    mRecipientTextView.removeRecipientEntry(chip.getEntry()); break;
+                }
+            }
+        } else if (ContactPickerData.getCanAddMoreParticipants(mRecipientTextView.getSelectedDestinations().size())) {
+            mRecipientTextView.appendRecipientEntry(entry);
+        } else {
+            UiUtils.showToast(R.string.too_many_participants);
+        }
+        updateKeypadSummary();
+        mKeypadAdapter.notifyDataSetChanged();
+        mKeypadList.requestFocus();
+        mKeypadList.setSelection(position);
+    }
+
+    private void updateKeypadSummary() {
+        if (mKeypadSummary == null || mRecipientTextView == null) return;
+        final ArrayList<String> names = new ArrayList<>();
+        for (com.android.ex.chips.recipientchip.DrawableRecipientChip chip :
+                mRecipientTextView.getText().getSpans(0, mRecipientTextView.length(),
+                com.android.ex.chips.recipientchip.DrawableRecipientChip.class)) {
+            if (chip.getEntry() != null) {
+                final String name = chip.getEntry().getDisplayName();
+                names.add(TextUtils.isEmpty(name) ? chip.getEntry().getDestination() : name);
+            }
+        }
+        mKeypadSummary.setText(names.isEmpty() ? "To: No recipients" :
+                "To: " + names.size() + " selected · " + TextUtils.join(", ", names));
+    }
+
+    public String[] keypadLabels() {
+        if (!keypadCompact()) return new String[]{"Menu", keypadContactListFocused() ? "Select" : "Contacts", "Next"};
+        return new String[]{"Menu", mKeypadList.hasFocus() ? "Select" : keypadValidNumber() ? "Add" : "Contacts",
+                !mRecipientTextView.getSelectedDestinations().isEmpty() || keypadValidNumber() ? "Next" : " "};
+    }
+
+    public void keypadMenu() {
+        if (!keypadCompact()) { mHost.onBackButtonPressed(); return; }
+        final ArrayList<String> options = new ArrayList<>();
+        options.add("Back"); options.add("Clear search"); options.add("Selected recipients");
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(getActivity())
+                .setTitle("Recipients").setItems(options.toArray(new String[0]), (d, which) -> {
+                    if (which == 0) mHost.onBackButtonPressed();
+                    else if (which == 1) { mKeypadSearch.setText(""); mKeypadSearch.requestFocus(); }
+                    else keypadSelectedMenu();
+                }).create();
+        dialog.show();
+        com.android.messaging.ui.KeypadDialogs.menu(getActivity(), dialog);
+    }
+
+    private void keypadSelectedMenu() {
+        final ArrayList<com.android.ex.chips.RecipientEntry> entries = new ArrayList<>();
+        final ArrayList<String> labels = new ArrayList<>();
+        for (com.android.ex.chips.recipientchip.DrawableRecipientChip chip :
+                mRecipientTextView.getText().getSpans(0, mRecipientTextView.length(),
+                com.android.ex.chips.recipientchip.DrawableRecipientChip.class)) {
+            if (chip.getEntry() != null) {
+                entries.add(chip.getEntry());
+                labels.add(com.android.messaging.util.ContactRecipientEntryUtils.getDisplayNameForContactList(chip.getEntry()));
+            }
+        }
+        if (entries.isEmpty()) return;
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(getActivity())
+                .setTitle("Remove recipient").setItems(labels.toArray(new String[0]), (d, which) -> {
+                    mRecipientTextView.removeRecipientEntry(entries.get(which));
+                    updateKeypadSummary();
+                    mKeypadAdapter.notifyDataSetChanged();
+                }).create();
+        dialog.show();
+        com.android.messaging.ui.KeypadDialogs.menu(getActivity(), dialog);
+    }
+
+    private boolean keypadFocusUnifiedList() {
+        if (mKeypadVisible.isEmpty()) return true;
+        ImeUtil.get().hideImeKeyboard(getActivity(), mKeypadSearch);
+        mKeypadList.requestFocus();
+        mKeypadList.setSelection(mKeypadPosition);
+        return true;
+    }
+
+    public boolean keypadDispatch(android.view.KeyEvent event) {
+        if (!keypadCompact()) return false;
+        final int key = event.getKeyCode();
+        final boolean ok = key == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+                key == android.view.KeyEvent.KEYCODE_ENTER || key == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER;
+        if (ok) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) keypadContacts();
+            return true;
+        }
+        if (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN || key == android.view.KeyEvent.KEYCODE_DPAD_UP) {
+            if (event.getAction() != android.view.KeyEvent.ACTION_DOWN) return true;
+            if (!mKeypadList.hasFocus()) {
+                if (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN) keypadFocusUnifiedList();
+            } else {
+                int current = mKeypadList.getSelectedItemPosition();
+                if (current < 0) current = mKeypadPosition;
+                if (key == android.view.KeyEvent.KEYCODE_DPAD_UP && current == 0) {
+                    mKeypadSearch.requestFocus();
+                } else {
+                    mKeypadPosition = Math.max(0, Math.min(mKeypadVisible.size() - 1,
+                            current + (key == android.view.KeyEvent.KEYCODE_DPAD_DOWN ? 1 : -1)));
+                    mKeypadList.setSelection(mKeypadPosition);
+                }
+            }
+            return true;
+        }
+        return mKeypadList.hasFocus() && (key == android.view.KeyEvent.KEYCODE_DPAD_LEFT ||
+                key == android.view.KeyEvent.KEYCODE_DPAD_RIGHT);
+    }
+
     private boolean keypadFocusContactList() {
         if (mCustomHeaderViewPager == null || !mCustomHeaderViewPager.isShown()) return false;
         if (mCustomHeaderViewPager.getSelectedItemPosition() == 0 &&
@@ -453,11 +745,20 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
     }
 
     public boolean keypadContactListFocused() {
+        if (keypadCompact()) return mKeypadList.hasFocus();
         return (mAllContactsListViewHolder != null && mAllContactsListViewHolder.keypadHasFocus())
                 || (mFrequentContactsListViewHolder != null && mFrequentContactsListViewHolder.keypadHasFocus());
     }
 
     public void keypadContacts() {
+        if (keypadCompact()) {
+            if (mKeypadList.hasFocus()) {
+                int p = mKeypadList.getSelectedItemPosition();
+                keypadToggleRecipient(p < 0 ? mKeypadPosition : p);
+            } else if (keypadValidNumber()) { keypadToggleRecipient(0); mKeypadSearch.setText(""); }
+            else keypadFocusUnifiedList();
+            return;
+        }
         if (mAllContactsListViewHolder != null && mAllContactsListViewHolder.keypadHasFocus()) {
             mAllContactsListViewHolder.keypadSelectContact();
         } else if (mFrequentContactsListViewHolder != null && mFrequentContactsListViewHolder.keypadHasFocus()) {
@@ -468,7 +769,13 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
     }
 
     public void keypadNext() {
-        if (mRecipientTextView != null) maybeGetOrCreateConversation();
+        if (mRecipientTextView == null) return;
+        if (keypadCompact() && keypadValidNumber() && !mKeypadList.hasFocus()) {
+            final com.android.ex.chips.RecipientEntry entry = com.android.messaging.util.ContactRecipientEntryUtils.constructNumberWithAvatarEntry(keypadQuery());
+            if (!keypadIsSelected(entry) && ContactPickerData.getCanAddMoreParticipants(mRecipientTextView.getSelectedDestinations().size())) mRecipientTextView.appendRecipientEntry(entry);
+            mKeypadSearch.setText("");
+        }
+        maybeGetOrCreateConversation();
     }
 
     private void maybeGetOrCreateConversation() {
@@ -504,6 +811,8 @@ public class ContactPickerFragment extends Fragment implements ContactPickerData
         // Refresh our local copy of the selected chips set to keep it up-to-date.
         mSelectedPhoneNumbers =  mRecipientTextView.getSelectedDestinations();
         invalidateContactLists();
+        updateKeypadSummary();
+        if (mKeypadAdapter != null) mKeypadAdapter.notifyDataSetChanged();
     }
 
     /**
