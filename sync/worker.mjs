@@ -15,11 +15,11 @@ async function equal(a,b) {
   let diff=0; for(let i=0;i<x.length;i++) diff|=x.charCodeAt(i)^y.charCodeAt(i);
   return diff===0;
 }
-async function body(request) {
+async function body(request, max=4096) {
   if (!(request.headers.get("Content-Type")||"").startsWith("application/json")) throw 415;
   const reader=request.body?.getReader(); if(!reader) throw 400;
   let length=0; const chunks=[];
-  while(true){const {value,done}=await reader.read();if(done)break;length+=value.length;if(length>4096){await reader.cancel();throw 413;}chunks.push(value);}
+  while(true){const {value,done}=await reader.read();if(done)break;length+=value.length;if(length>max){await reader.cancel();throw 413;}chunks.push(value);}
   const bytes=new Uint8Array(length);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
   try{const data=JSON.parse(new TextDecoder().decode(bytes));if(!data||typeof data!=="object"||Array.isArray(data))throw 400;return data;}catch{throw 400;}
 }
@@ -34,7 +34,7 @@ export default {
   try {
    if(method==="GET" && path==="/health"){
     await env.DB.prepare("SELECT 1 AS ok").first();
-    return json({status:"ok",phase:"pairing",syncEnabled:false});
+    return json({status:"ok",phase:"encrypted-sms",syncEnabled:true});
    }
    if(method==="GET" && path==="/") return new Response(page,{headers:{...headers,"Content-Type":"text/html; charset=utf-8"}});
    if(method==="GET" && path==="/pairing.js") return new Response(browserScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
@@ -63,8 +63,29 @@ export default {
    }
    const device=await auth(request,env);
    if(!device)return error(401,"Not linked");
-   if(method==="GET"&&path==="/api/session")return json({id:device.id,kind:device.kind,name:device.name,syncEnabled:false});
+   if(method==="GET"&&path==="/api/session")return json({id:device.id,kind:device.kind,name:device.name,syncEnabled:true});
+   if(method==="GET"&&path==="/api/sms"){
+    const raw=url.searchParams.get("after")||"0";
+    if(!/^\d{1,15}$/.test(raw))return error(400,"Invalid cursor");
+    const rows=await env.DB.prepare("SELECT seq,record_id,ciphertext FROM encrypted_sms WHERE seq>? ORDER BY seq LIMIT 100").bind(Number(raw)).all();
+    const state=await env.DB.prepare("SELECT last_upload FROM sms_sync_state WHERE id=1").first();
+    return json({records:rows.results,lastUpload:state?.last_upload||null});
+   }
    if(device.kind!=="phone")return error(403,"Phone authorization required");
+   if(method==="POST"&&path==="/api/sms/upload"){
+    const b=await body(request,262144);
+    if(!Array.isArray(b.records)||b.records.length>50)return error(400,"Invalid batch");
+    const records=b.records;
+    if(records.some(r=>!r||!valid(r.id)||typeof r.data!=="string"||r.data.length<40||r.data.length>24000||!/^[A-Za-z0-9_-]+$/.test(r.data)))return error(400,"Invalid encrypted record");
+    const existing=await env.DB.prepare("SELECT count(*) AS n FROM encrypted_sms").first();
+    if(existing.n+records.length>50000)return error(507,"SMS storage limit reached");
+    await env.DB.batch([
+      ...records.map(r=>env.DB.prepare("INSERT OR IGNORE INTO encrypted_sms(record_id,ciphertext) VALUES(?,?)").bind(r.id,r.data)),
+      env.DB.prepare("INSERT INTO sms_sync_state(id,last_upload) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET last_upload=excluded.last_upload").bind(now())
+    ]);
+    return json({accepted:records.length});
+   }
+
    if(method==="POST"&&path==="/api/pair/create"){
     const b=await body(request);if(!valid(b.ticket,22))return error(400,"Invalid ticket");
     const digest=await hash(b.ticket);
