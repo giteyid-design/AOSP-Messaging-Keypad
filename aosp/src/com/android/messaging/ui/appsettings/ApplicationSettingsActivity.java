@@ -62,6 +62,35 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
     }
 
     @Override
+    protected boolean useKeypadOnlyMenu() { return true; }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) com.android.messaging.ui.KeypadDialogs.labels(this, "Back", "Select", "About");
+    }
+
+    @Override
+    protected void onPause() {
+        com.android.messaging.ui.KeypadDialogs.labels(this, " ", " ", " ");
+        super.onPause();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        final int key = event.getKeyCode();
+        if (key == 82 || key == 294 || key == 295) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+                if (key == 82) finish();
+                else if (key == 295) startActivity(new Intent(this, LicenseActivity.class));
+                else KeypadSettingsStyle.select(this);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         if (super.onCreateOptionsMenu(menu)) {
             return true;
@@ -122,6 +151,17 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
             mSmsEnabledPrefKey = getString(R.string.sms_enabled_pref_key);
             mSmsEnabledPreference = findPreference(mSmsEnabledPrefKey);
             mIsSmsPreferenceClicked = false;
+            // Remove obsolete ACTION_CHANGE_DEFAULT intents. On Android 10+ use RoleManager.
+            mSmsDisabledPreference.setIntent(null);
+            mSmsEnabledPreference.setIntent(null);
+            final Preference.OnPreferenceClickListener smsClick = preference -> {
+                openDefaultSmsSettings();
+                return true;
+            };
+            mSmsDisabledPreference.setOnPreferenceClickListener(smsClick);
+            mSmsEnabledPreference.setOnPreferenceClickListener(smsClick);
+            mSmsEnabledPreference.setTitle("Default SMS app");
+            mSmsDisabledPreference.setTitle("Set default SMS app");
 
             final SharedPreferences prefs = getPreferenceScreen().getSharedPreferences();
             updateSoundSummary(prefs);
@@ -147,13 +187,49 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
         }
 
         @Override
-        public boolean onPreferenceTreeClick (PreferenceScreen preferenceScreen,
-                Preference preference) {
-            if (preference.getKey() ==  mSmsDisabledPrefKey ||
-                    preference.getKey() == mSmsEnabledPrefKey) {
-                mIsSmsPreferenceClicked = true;
+        public boolean onPreferenceTreeClick(PreferenceScreen screen, Preference preference) {
+            if (mSmsDisabledPrefKey.equals(preference.getKey()) ||
+                    mSmsEnabledPrefKey.equals(preference.getKey())) {
+                openDefaultSmsSettings();
+                return true;
             }
-            return super.onPreferenceTreeClick(preferenceScreen, preference);
+            return super.onPreferenceTreeClick(screen, preference);
+        }
+
+        private void openDefaultSmsSettings() {
+            final android.app.Activity activity = getActivity();
+            if (activity == null) return;
+            if (android.os.Build.VERSION.SDK_INT >= 29 &&
+                    !PhoneUtils.getDefault().isDefaultSmsApp()) {
+                try {
+                    final android.app.role.RoleManager roles =
+                            activity.getSystemService(android.app.role.RoleManager.class);
+                    if (roles != null && roles.isRoleAvailable(android.app.role.RoleManager.ROLE_SMS)) {
+                        startActivityForResult(roles.createRequestRoleIntent(
+                                android.app.role.RoleManager.ROLE_SMS), 7130);
+                        return;
+                    }
+                } catch (RuntimeException ignored) {
+                    // Some vendor builds omit the role request UI. Try system settings below.
+                }
+            }
+            final String[] actions = { "android.settings.MANAGE_DEFAULT_APPS_SETTINGS",
+                    "android.settings.MANAGE_APPLICATIONS_SETTINGS" };
+            for (String action : actions) {
+                try {
+                    startActivity(new Intent(action));
+                    return;
+                } catch (android.content.ActivityNotFoundException | SecurityException ignored) {}
+            }
+            android.widget.Toast.makeText(activity,
+                    "Default app settings unavailable on this phone",
+                    android.widget.Toast.LENGTH_LONG).show();
+        }
+
+        @Override
+        public void onActivityResult(int requestCode, int resultCode, Intent data) {
+            super.onActivityResult(requestCode, resultCode, data);
+            if (requestCode == 7130 && isAdded()) updateSmsEnabledPreferences();
         }
 
         private void updateSoundSummary(final SharedPreferences sharedPreferences) {
@@ -203,7 +279,7 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
                     }
                     isSmsEnabledCurrentState = true;
                     getPreferenceScreen().removePreference(mSmsDisabledPreference);
-                    mSmsEnabledPreference.setSummary(defaultSmsAppLabel);
+                    mSmsEnabledPreference.setSummary("Active · Messaging");
                 } else {
                     if (getPreferenceScreen().findPreference(mSmsDisabledPrefKey) == null) {
                         getPreferenceScreen().addPreference(mSmsDisabledPreference);
@@ -213,7 +289,7 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
                     }
                     isSmsEnabledCurrentState = false;
                     getPreferenceScreen().removePreference(mSmsEnabledPreference);
-                    mSmsDisabledPreference.setSummary(defaultSmsAppLabel);
+                    mSmsDisabledPreference.setSummary("Not active · " + defaultSmsAppLabel);
                 }
                 updateNotificationsPreferences();
             }
@@ -224,6 +300,12 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
             final boolean canNotify = !OsUtil.isAtLeastKLP()
                     || PhoneUtils.getDefault().isDefaultSmsApp();
             mNotificationsEnabledPreference.setEnabled(canNotify);
+        }
+
+        @Override
+        public void onViewCreated(android.view.View view, Bundle state) {
+            super.onViewCreated(view, state);
+            KeypadSettingsStyle.apply(view);
         }
 
         @Override
