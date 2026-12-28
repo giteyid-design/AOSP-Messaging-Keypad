@@ -64,6 +64,9 @@ public class LinkedDevicesActivity extends Activity {
         list.setDrawSelectorOnTop(true);
         render();
         if(enrolled) refresh();
+        if(enrolled && prefs.getBoolean("auto_sync",false)){
+            try{SmsSyncService.start(this);}catch(RuntimeException ignored){}
+        }
     }
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}
     private TextView text(String s,int size,int color){
@@ -212,7 +215,11 @@ public class LinkedDevicesActivity extends Activity {
             .setMessage("All currently linked computers can send SMS using your SIM. Carrier charges may apply. Unlink any computer you no longer trust.")
             .setNegativeButton("Cancel",null).setPositiveButton("Allow",(a,b)->{
                 prefs.edit().putBoolean("remote_send",true).apply();render();
-                try{SmsSyncService.start(this);}catch(RuntimeException e){prefs.edit().putBoolean("remote_send",false).apply();render();toast("Could not start sync");}
+                try{
+                    SmsSyncService.start(this);
+                    runTask(()->request("/api/phone/poll",new JSONObject().put("enabled",prefs.getBoolean("remote_send",false)&&prefs.getBoolean("auto_sync",false)),credential("token")),
+                        r->toast("Desktop sending enabled on server"));
+                }catch(RuntimeException e){prefs.edit().putBoolean("remote_send",false).apply();render();toast("Could not start sync");}
             }).create();
         d.show();KeypadDialogs.confirmation(this,d);
     }
