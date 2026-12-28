@@ -16,6 +16,8 @@ public class SmsSyncService extends Service {
     private SmsSyncClient client;
     private volatile boolean stopped;
     private long lastContactCheck;
+    private long nextAttempt;
+    private int failures;
     private static final String CHANNEL="sonim_sync";
     public static void start(Context c){c.startForegroundService(new Intent(c,SmsSyncService.class));}
     @Override public void onCreate(){
@@ -27,7 +29,7 @@ public class SmsSyncService extends Service {
         startForeground(9130,new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Messaging sync enabled").setContentText("Linked computers · SMS").setContentIntent(open).setOngoing(true).build());
         executor=Executors.newSingleThreadScheduledExecutor();
-        executor.scheduleWithFixedDelay(this::tick,0,20,TimeUnit.SECONDS);
+        executor.scheduleWithFixedDelay(this::tick,0,30,TimeUnit.SECONDS);
     }
     @Override public int onStartCommand(Intent i,int flags,int startId){return START_STICKY;}
     @Override public IBinder onBind(Intent i){return null;}
@@ -35,6 +37,7 @@ public class SmsSyncService extends Service {
     private boolean enabled(){return !stopped&&client.prefs.getBoolean("auto_sync",false)&&client.eligible();}
     private void tick(){
         if(!enabled()){stopSelf();return;}
+        if(SystemClock.elapsedRealtime()<nextAttempt)return;
         try{
             String token=client.credential("token");
             if(token==null){stopSelf();return;}
@@ -44,11 +47,15 @@ public class SmsSyncService extends Service {
             JSONArray commands=poll.optJSONArray("commands");
             if(remote&&commands!=null)for(int i=0;i<commands.length()&&enabled()&&client.prefs.getBoolean("remote_send",false);i++) dispatch(commands.getJSONObject(i),token);
             if(enabled())client.syncSms(true);
-            if(enabled()&&client.prefs.getBoolean("contact_sync",false)&&SystemClock.elapsedRealtime()-lastContactCheck>=60000){
+            if(enabled()&&client.prefs.getBoolean("contact_sync",false)&&SystemClock.elapsedRealtime()-lastContactCheck>=300000){
                 lastContactCheck=SystemClock.elapsedRealtime();
-                try{client.syncContacts();}catch(Exception ignored){}
+                client.syncContacts();
             }
-        }catch(Exception ignored){/* no message contents or credentials in logs; next poll retries */}
+            failures=0;nextAttempt=0;
+        }catch(Exception ignored){
+            failures=Math.min(failures+1,6);
+            nextAttempt=SystemClock.elapsedRealtime()+Math.min(900000L,30000L*(1L<<failures));
+        }
     }
     private void dispatch(JSONObject cmd,String token)throws Exception{
         String id=cmd.getString("id");
