@@ -67,6 +67,31 @@ public class PerSubscriptionSettingsActivity extends BugleActionBarActivity {
     }
 
     @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) com.android.messaging.ui.KeypadDialogs.labels(this, "Back", "Select", " ");
+    }
+
+    @Override
+    protected void onPause() {
+        com.android.messaging.ui.KeypadDialogs.labels(this, " ", " ", " ");
+        super.onPause();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        final int key = event.getKeyCode();
+        if (key == 82 || key == 294) {
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+                if (key == 82) finish();
+                else KeypadSettingsStyle.select(this);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public boolean onOptionsItemSelected(final MenuItem item) {
         switch (item.getItemId()) {
         case android.R.id.home:
@@ -183,7 +208,7 @@ public class PerSubscriptionSettingsActivity extends BugleActionBarActivity {
                 autoRetrieveMmsPreference.setEnabled(false);
                 final Preference deliveryReportsPreference =
                         findPreference(getString(R.string.delivery_reports_pref_key));
-                deliveryReportsPreference.setEnabled(false);
+                if (deliveryReportsPreference != null) deliveryReportsPreference.setEnabled(false);
             }
         }
 
@@ -206,6 +231,12 @@ public class PerSubscriptionSettingsActivity extends BugleActionBarActivity {
                     mGroupMmsPrefKey, getResources().getBoolean(R.bool.group_mms_pref_default));
             mGroupMmsPreference.setSummary(groupMmsEnabled ?
                     R.string.enable_group_mms : R.string.disable_group_mms);
+        }
+
+        @Override
+        public void onViewCreated(android.view.View view, Bundle state) {
+            super.onViewCreated(view, state);
+            KeypadSettingsStyle.apply(view);
         }
 
         @Override
