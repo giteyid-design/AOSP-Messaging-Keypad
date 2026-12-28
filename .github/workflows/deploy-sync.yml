@@ -71,9 +71,17 @@ jobs:
       - name: Initialize database
         run: npx --yes wrangler@4 d1 execute sonim-messaging-sync --remote --file=schema.sql --config wrangler.json
       - name: Deploy Worker
+        env:
+          OWNER_SETUP_SECRET: ${{ secrets.SONIM_SYNC_SETUP_SECRET }}
         run: |
           set -euo pipefail
           npx --yes wrangler@4 deploy --config wrangler.json | tee deploy.log
+          if [ -n "$OWNER_SETUP_SECRET" ]; then
+            [[ "$OWNER_SETUP_SECRET" =~ ^[a-f0-9]{64}$ ]] || { echo "::error::OWNER_SETUP_SECRET must be 64 lowercase hex characters"; exit 1; }
+            printf '%s' "$OWNER_SETUP_SECRET" | npx --yes wrangler@4 secret put OWNER_SETUP_SECRET --config wrangler.json
+          else
+            echo "Owner setup secret not supplied; first enrollment remains disabled unless already configured."
+          fi
           url=$(grep -Eo 'https://sonim-messaging-sync\.[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -1 || true)
           if [ -n "$url" ]; then
             echo "### Deployed Worker" >> "$GITHUB_STEP_SUMMARY"
