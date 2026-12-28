@@ -258,50 +258,7 @@ public class LinkedDevicesActivity extends Activity {
         d.show();KeypadDialogs.confirmation(this,d);
     }
     private JSONObject syncSms() throws Exception {
-        final String token=credential("token"), contentKey=credential("content_key");
-        if(token==null||contentKey==null)throw new ApiException("Phone credentials unavailable");
-        if(checkSelfPermission(android.Manifest.permission.READ_SMS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-            throw new ApiException("SMS permission required");
-        if(!getPackageName().equals(android.provider.Telephony.Sms.getDefaultSmsPackage(this)))
-            throw new ApiException("Set Messaging as default SMS app first");
-        final byte[] keyBytes=Base64.decode(contentKey,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
-        final javax.crypto.spec.SecretKeySpec aes=new javax.crypto.spec.SecretKeySpec(keyBytes,"AES");
-        final javax.crypto.Mac mac=javax.crypto.Mac.getInstance("HmacSHA256");
-        mac.init(new javax.crypto.spec.SecretKeySpec(keyBytes,"HmacSHA256"));
-        final SecureRandom rng=new SecureRandom();
-        int count=0, size=0;
-        JSONArray batch=new JSONArray();
-        final String[] columns={"_id","address","body","date","type","thread_id"};
-        try(android.database.Cursor cursor=getContentResolver().query(android.provider.Telephony.Sms.CONTENT_URI,columns,
-                "type IN (1,2)",null,"_id ASC")){
-            if(cursor==null)throw new ApiException("SMS provider unavailable");
-            while(cursor.moveToNext()){
-                String localId=cursor.getString(0);
-                String address=cursor.getString(1), message=cursor.getString(2);
-                if(address==null||message==null)continue;
-                String id=Base64.encodeToString(mac.doFinal(("sms-id-v1:"+localId).getBytes(StandardCharsets.UTF_8)),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
-                JSONObject plain=new JSONObject().put("address",address).put("body",message)
-                    .put("date",cursor.getLong(3)).put("outgoing",cursor.getInt(4)==2)
-                    .put("thread",cursor.getString(5));
-                byte[] iv=new byte[12];rng.nextBytes(iv);
-                Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-                cipher.init(Cipher.ENCRYPT_MODE,aes,new GCMParameterSpec(128,iv));
-                cipher.updateAAD(("sms-v1:"+id).getBytes(StandardCharsets.UTF_8));
-                byte[] encrypted=cipher.doFinal(plain.toString().getBytes(StandardCharsets.UTF_8));
-                byte[] combined=new byte[iv.length+encrypted.length];
-                System.arraycopy(iv,0,combined,0,iv.length);
-                System.arraycopy(encrypted,0,combined,iv.length,encrypted.length);
-                String data=Base64.encodeToString(combined,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
-                if(data.length()>24000)continue;
-                if(batch.length()>=40||size+data.length()>180000){
-                    request("/api/sms/upload",new JSONObject().put("records",batch),token);
-                    batch=new JSONArray();size=0;
-                }
-                batch.put(new JSONObject().put("id",id).put("data",data));size+=data.length()+100;count++;
-            }
-        }
-        if(batch.length()>0||count==0)request("/api/sms/upload",new JSONObject().put("records",batch),token);
-        return new JSONObject().put("count",count);
+        return new SmsSyncClient(this).syncSms(false);
     }
     private void refresh(){
         if(busy||!enrolled)return;
@@ -318,7 +275,7 @@ public class LinkedDevicesActivity extends Activity {
                 JSONObject r=work.call();
                 runOnUiThread(()->{busy=false;if(!isFinishing()&&!isDestroyed()){render();done.accept(r);}});
             }catch(Exception e){
-                final String msg=e instanceof ApiException?e.getMessage():"Connection or secure storage failed";
+                final String msg=(e instanceof ApiException||e instanceof SmsSyncClient.ApiException)?e.getMessage():"Connection or secure storage failed";
                 runOnUiThread(()->{busy=false;if(!isFinishing()&&!isDestroyed()){render();toast(msg);}});
             }
         },"SonimLink").start();
