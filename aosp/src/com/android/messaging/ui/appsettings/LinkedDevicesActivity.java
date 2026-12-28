@@ -79,6 +79,8 @@ public class LinkedDevicesActivity extends Activity {
             rows.add("Link a computer");
             rows.add("Refresh linked devices");
             rows.add("Sync SMS history");
+            rows.add("Automatic sync: "+(prefs.getBoolean("auto_sync",false)?"On":"Off"));
+            rows.add("Desktop sending: "+(prefs.getBoolean("remote_send",false)?"On":"Off"));
             for(int i=0;i<devices.length();i++){
                 JSONObject d=devices.optJSONObject(i);
                 rows.add(d==null?"Computer":d.optString("name","Computer")+"  ›");
@@ -114,8 +116,10 @@ public class LinkedDevicesActivity extends Activity {
         if(i==0)createPair();
         else if(i==1)refresh();
         else if(i==2)confirmSync();
+        else if(i==3)toggleAuto();
+        else if(i==4)toggleSend();
         else{
-            JSONObject d=devices.optJSONObject(i-3);
+            JSONObject d=devices.optJSONObject(i-5);
             if(d==null)return;
             AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Unlink computer?")
                 .setMessage(d.optString("name","Computer"))
@@ -180,9 +184,41 @@ public class LinkedDevicesActivity extends Activity {
         d.show();KeypadDialogs.confirmation(this,d);
         new android.os.Handler().postDelayed(()->{if(d.isShowing())d.dismiss();ticketCode=null;},Math.max(1,expiresAt-android.os.SystemClock.elapsedRealtime()));
     }
+    private void toggleAuto(){
+        if(prefs.getBoolean("auto_sync",false)){
+            prefs.edit().putBoolean("auto_sync",false).putBoolean("remote_send",false).apply();
+            stopService(new android.content.Intent(this,SmsSyncService.class));
+            runTask(()->request("/api/phone/poll",new JSONObject().put("enabled",false),credential("token")),r->render());
+            return;
+        }
+        if(!new SmsSyncClient(this).eligible()){toast("Messaging must be the default SMS app with SMS permissions");return;}
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Enable automatic sync?")
+            .setMessage("Keep an ongoing sync service running. Encrypted SMS history will be uploaded automatically. Mobile data and battery use may increase.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Enable",(a,b)->{
+                prefs.edit().putBoolean("auto_sync",true).apply();
+                try{SmsSyncService.start(this);}catch(RuntimeException e){prefs.edit().putBoolean("auto_sync",false).apply();toast("Could not start sync");}
+                render();
+            }).create();
+        d.show();KeypadDialogs.confirmation(this,d);
+    }
+    private void toggleSend(){
+        if(prefs.getBoolean("remote_send",false)){
+            prefs.edit().putBoolean("remote_send",false).apply();
+            runTask(()->request("/api/phone/poll",new JSONObject().put("enabled",false),credential("token")),r->render());
+            return;
+        }
+        if(!prefs.getBoolean("auto_sync",false)){toast("Enable automatic sync first");return;}
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Allow desktop SMS?")
+            .setMessage("All currently linked computers can send SMS using your SIM. Carrier charges may apply. Unlink any computer you no longer trust.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Allow",(a,b)->{
+                prefs.edit().putBoolean("remote_send",true).apply();render();
+                try{SmsSyncService.start(this);}catch(RuntimeException e){prefs.edit().putBoolean("remote_send",false).apply();render();toast("Could not start sync");}
+            }).create();
+        d.show();KeypadDialogs.confirmation(this,d);
+    }
     private void confirmSync(){
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Sync SMS history?")
-            .setMessage("Upload encrypted copies of SMS messages to your linked computers. MMS is not included. This may use mobile data. Sync is manual in this preview.")
+            .setMessage("Upload encrypted copies of SMS messages to your linked computers. MMS is not included. This may use mobile data. You can also enable automatic sync separately.")
             .setNegativeButton("Cancel",null).setPositiveButton("Sync",(a,b)->runTask(()->syncSms(),r->toast("SMS records processed: "+r.optInt("count")))).create();
         d.show();KeypadDialogs.confirmation(this,d);
     }
