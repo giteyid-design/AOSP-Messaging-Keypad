@@ -1,6 +1,7 @@
 export const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sonim Messages</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f5f7fa;color:#17243a;font:15px system-ui,sans-serif}header{background:#2f6fed;color:white;padding:17px 24px;font-size:18px;font-weight:650}main{max-width:520px;margin:8vh auto;padding:24px;background:white;border:1px solid #dce3ed;border-radius:14px}h1{font-size:23px;margin:0 0 12px}p{line-height:1.55;color:#526176}label{display:block;font-weight:600;margin:16px 0 6px}input{width:100%;padding:12px;border:1px solid #aebaca;border-radius:8px;font:inherit}button{margin:16px 0 4px;padding:11px 18px;background:#2f6fed;color:white;border:0;border-radius:8px;font:inherit;cursor:pointer}button:disabled{opacity:.5}#status{white-space:pre-wrap}small{color:#64748b} [hidden]{display:none!important}
-</style><header>Sonim Messages</header><main><h1 id="heading">Link your computer</h1><section id="form"><p>Open Messaging → Settings → Linked devices on your Sonim. Generate a pairing code and enter it below.</p><label for="code">Pairing code</label><input id="code" type="password" autocomplete="off" spellcheck="false" maxlength="66"><label for="name">Computer name</label><input id="name" maxlength="60" value="Desktop"><button id="link">Link device</button></section><p id="status" role="status"></p><button id="logout" hidden>Forget this browser</button><p><small>This is a pairing preview. Message sync and sending are not yet enabled. Pairing lasts for this browser tab session.</small></p></main><script src="/pairing.js" defer></script></html>`;
+#workspace{display:grid;grid-template-columns:minmax(180px,32%) 1fr;min-height:65vh;border:1px solid #dce3ed;border-radius:10px;overflow:hidden}main.wide{max-width:1100px;margin:20px auto;padding:16px}#sidebar{border-right:1px solid #dce3ed;background:#f5f7fa;padding:10px}#threads button{display:block;width:100%;text-align:left;background:white;color:#17243a;border:1px solid #dce3ed;margin:5px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#threads button.active{background:#dceaff;border-color:#2f6fed}#conversation{padding:16px;min-width:0}#messages{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto}article{background:#edf0f5;align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere}article.out{background:#dceaff;align-self:flex-end}article small{display:block;margin-top:5px;font-size:11px}#toolbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}#toolbar button{margin:0}#conversation h2{font-size:17px} @media(max-width:650px){#workspace{grid-template-columns:38% 1fr}main.wide{padding:5px}#sidebar,#conversation{padding:7px}}
+</style><header>Sonim Messages</header><main><h1 id="heading">Link your computer</h1><section id="form"><p>Open Messaging → Settings → Linked devices on your Sonim. Generate a pairing code and enter it below.</p><label for="code">Pairing code</label><input id="code" type="password" autocomplete="off" spellcheck="false" maxlength="66"><label for="name">Computer name</label><input id="name" maxlength="60" value="Desktop"><button id="link">Link device</button></section><p id="status" role="status"></p><section id="history" hidden><div id="toolbar"><button id="refresh">Refresh messages</button><small id="syncstatus"></small></div><div id="workspace"><aside id="sidebar"><input id="search" placeholder="Search messages" autocomplete="off"><div id="threads"></div></aside><section id="conversation"><h2 id="threadTitle">Select a conversation</h2><div id="messages"></div></section></div></section><button id="logout" hidden>Forget this browser</button><p><small>SMS history preview. Sending and MMS are not enabled yet. Pairing lasts for this browser tab session.</small></p></main><script src="/pairing.js" defer></script></html>`;
 export const browserScript = `
 "use strict";
 const el=id=>document.getElementById(id);
@@ -16,8 +17,71 @@ async function api(path,method="GET",body,token){
 }
 function linked(name){
  el("heading").textContent="Computer linked";el("form").hidden=true;el("logout").hidden=false;
- status(name+" is authorized. Message synchronization will be enabled in a later version.");
+ status(name+" is authorized.");document.querySelector("main").classList.add("wide");el("history").hidden=false;refreshHistory();
 }
+
+const allMessages=new Map();
+let cursor=0, active=null, refreshing=false, lastUpload=null;
+function decode(s){const v=s.replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(v+"=".repeat((4-v.length%4)%4)),c=>c.charCodeAt(0));}
+async function decrypt(record,key){
+ const bytes=decode(record.ciphertext);
+ const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:new TextEncoder().encode("sms-v1:"+record.record_id),tagLength:128},key,bytes.slice(12));
+ const msg=JSON.parse(new TextDecoder().decode(plain));
+ if(typeof msg.address!=="string"||typeof msg.body!=="string"||typeof msg.date!=="number")throw new Error("Invalid message");
+ return {...msg,id:record.record_id};
+}
+async function refreshHistory(){
+ if(!session||refreshing)return;
+ refreshing=true;el("refresh").disabled=true;
+ try{
+  const key=await crypto.subtle.importKey("raw",decode(session.key),"AES-GCM",false,["decrypt"]);
+  let pages=0;
+  while(pages++<30){
+   const result=await api("/api/sms?after="+cursor,"GET",null,session.token);
+   lastUpload=result.lastUpload;
+   const next=[];
+   for(const r of result.records)next.push(await decrypt(r,key));
+   for(const msg of next)allMessages.set(msg.id,msg);
+   if(result.records.length)cursor=result.records[result.records.length-1].seq;
+   if(result.records.length<100)break;
+  }
+  renderHistory();
+  el("syncstatus").textContent=allMessages.size+" SMS · "+(lastUpload?"Last upload "+new Date(lastUpload*1000).toLocaleString():"Waiting for phone sync");
+ }catch(e){
+  el("syncstatus").textContent="Could not load history: "+e.message;
+ }finally{refreshing=false;el("refresh").disabled=false;}
+}
+function renderHistory(){
+ const query=el("search").value.toLowerCase();
+ const groups=new Map();
+ for(const m of allMessages.values()){
+  const k=m.thread||m.address;
+  if(!groups.has(k))groups.set(k,[]);
+  groups.get(k).push(m);
+ }
+ const ordered=Array.from(groups.entries()).map(([k,msgs])=>[k,msgs.sort((a,b)=>a.date-b.date)])
+   .filter(([k,msgs])=>!query||msgs.some(m=>m.address.toLowerCase().includes(query)||m.body.toLowerCase().includes(query)))
+   .sort((a,b)=>b[1][b[1].length-1].date-a[1][a[1].length-1].date);
+ el("threads").replaceChildren();
+ if(!active&&ordered.length)active=ordered[0][0];
+ for(const [k,msgs] of ordered){
+  const last=msgs[msgs.length-1], b=document.createElement("button");
+  b.textContent=last.address+" · "+last.body.slice(0,40);b.className=k===active?"active":"";
+  b.addEventListener("click",()=>{active=k;renderHistory();});el("threads").append(b);
+ }
+ const msgs=groups.get(active)||[];
+ el("threadTitle").textContent=msgs.length?msgs[msgs.length-1].address:"No conversation selected";
+ el("messages").replaceChildren();
+ for(const m of msgs){
+  const node=document.createElement("article");node.className=m.outgoing?"out":"";
+  node.textContent=m.body;node.dir="auto";
+  const time=document.createElement("small");time.textContent=new Date(m.date).toLocaleString();node.append(time);el("messages").append(node);
+ }
+ el("messages").scrollTop=el("messages").scrollHeight;
+}
+el("refresh").addEventListener("click",refreshHistory);
+el("search").addEventListener("input",renderHistory);
+setInterval(()=>{if(session&&!document.hidden)refreshHistory();},30000);
 el("link").addEventListener("click",async()=>{
  const code=el("code").value.trim(),name=el("name").value.trim();
  if(!/^[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}$/.test(code)||!name){status("Enter the complete pairing code and a computer name.");return;}
