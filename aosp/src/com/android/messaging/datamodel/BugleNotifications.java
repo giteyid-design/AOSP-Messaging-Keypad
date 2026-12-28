@@ -1164,11 +1164,43 @@ public class BugleNotifications {
             payload.putString("content", body);
             display.getClass().getMethod("notifyClient", int.class, Bundle.class)
                     .invoke(display, 2, payload);
+            // The stock Sonim messaging app separately wakes the display after
+            // publishing the notification. The vendor payload alone does not wake it.
+            if (conversation != null) {
+                final NotificationChannel channel = manager.getNotificationChannel(CHANNEL_INCOMING);
+                final android.media.AudioManager audio =
+                        context.getSystemService(android.media.AudioManager.class);
+                if (channel != null && channel.getImportance() >= NotificationManager.IMPORTANCE_DEFAULT
+                        && manager.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_ALL
+                        && audio != null && audio.getRingerMode() == android.media.AudioManager.RINGER_MODE_NORMAL
+                        && channel.getSound() != null) {
+                    wakeSonimDisplay(context);
+                }
+            } else {
+                wakeSonimDisplay(context);
+            }
             return "Cover notification sent; keypad callback registered";
         } catch (Exception | LinkageError e) {
             unregisterCoverCallback();
             android.util.Log.w(COVER_TAG, "Cover integration failed", e);
             return e.toString();
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void wakeSonimDisplay(final Context context) {
+        try {
+            final android.os.PowerManager power = context.getSystemService(android.os.PowerManager.class);
+            if (power == null) return;
+            final android.os.PowerManager.WakeLock wake = power.newWakeLock(
+                    android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                            | android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                    "Messaging:SonimCover");
+            wake.setReferenceCounted(false);
+            wake.acquire(1000L);
+            android.util.Log.i(COVER_TAG, "Display wake requested for 1000ms");
+        } catch (RuntimeException e) {
+            android.util.Log.w(COVER_TAG, "Display wake request failed", e);
         }
     }
 
