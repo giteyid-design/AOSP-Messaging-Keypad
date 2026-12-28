@@ -163,6 +163,17 @@ public class ApplicationSettingsActivity extends BugleActionBarActivity {
             mSmsEnabledPreference.setTitle("Default SMS app");
             mSmsDisabledPreference.setTitle("Set default SMS app");
 
+            final Preference linkedDevices = new Preference(getActivity());
+            linkedDevices.setKey("sonim_linked_devices");
+            linkedDevices.setTitle("Linked devices");
+            linkedDevices.setSummary("Connect your computer to Messaging");
+            linkedDevices.setOrder(1);
+            linkedDevices.setOnPreferenceClickListener(p -> {
+                startActivity(new Intent(getActivity(), LinkedDevicesActivity.class));
+                return true;
+            });
+            getPreferenceScreen().addPreference(linkedDevices);
+
             final SharedPreferences prefs = getPreferenceScreen().getSharedPreferences();
             updateSoundSummary(prefs);
 
