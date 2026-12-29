@@ -68,6 +68,12 @@ export default {
    }
    const device=await auth(request,env);
    if(!device)return error(401,"Not linked");
+   if(method==="GET"&&path==="/api/diagnostics"){
+    const storage=await env.DB.prepare("SELECT used FROM mms_budget WHERE id=1").first();
+    const state=await env.DB.prepare("SELECT last_upload FROM sms_sync_state WHERE id=1").first();
+    const presence=await env.DB.prepare("SELECT last_seen,remote_enabled FROM phone_presence WHERE id=1").first();
+    return json({used:storage?.used||0,capacity:268435456,lastUpload:state?.last_upload||null,lastSeen:presence?.last_seen||null,remoteEnabled:!!presence?.remote_enabled});
+   }
    if(method==="GET"&&path==="/api/session")return json({id:device.id,kind:device.kind,name:device.name,syncEnabled:true});
    if(method==="GET"&&path==="/api/read"){
     const raw=url.searchParams.get("after")||"0";
@@ -111,7 +117,12 @@ export default {
     const presence=await env.DB.prepare("SELECT remote_enabled FROM phone_presence WHERE id=1").first();
     if(!presence?.remote_enabled)return error(409,"Desktop sending disabled");
     const part=await hash("outgoing:"+device.id+":"+b.id);
-    await env.DB.prepare("INSERT INTO mms_chunks(part_id,idx,ciphertext) VALUES(?,?,?) ON CONFLICT(part_id,idx) DO NOTHING").bind(part,b.idx,b.data).run();
+    const existing=await env.DB.prepare("SELECT state FROM sms_outbox WHERE id=? AND device_id=?").bind(b.id,device.id).first();
+    if(existing&&existing.state!=="queued")return error(409,"Command already processed");
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO outgoing_attachment_gc(part_id,command_id,device_id,touched_at) VALUES(?,?,?,?) ON CONFLICT(part_id) DO UPDATE SET touched_at=excluded.touched_at").bind(part,b.id,device.id,now()),
+      env.DB.prepare("INSERT INTO mms_chunks(part_id,idx,ciphertext) VALUES(?,?,?) ON CONFLICT(part_id,idx) DO NOTHING").bind(part,b.idx,b.data)
+    ]);
     return json({ok:true});
    }
    if(method==="POST"&&path==="/api/outbox"){
@@ -211,6 +222,13 @@ export default {
         env.DB.prepare("DELETE FROM outbox_receipts WHERE command_id IN (SELECT id FROM sms_outbox WHERE created_at<? AND state NOT IN ('queued','claimed'))").bind(now()-604800),
         env.DB.prepare("DELETE FROM sms_outbox WHERE created_at<? AND state NOT IN ('queued','claimed')").bind(now()-604800)
       ]);
+      const expired=await env.DB.prepare("SELECT g.part_id FROM outgoing_attachment_gc g LEFT JOIN sms_outbox o ON o.id=g.command_id AND o.device_id=g.device_id WHERE g.touched_at<? AND (o.id IS NULL OR o.state IN ('submitted','failed','unknown','cancelled')) AND NOT EXISTS(SELECT 1 FROM mms_parts WHERE id=g.part_id) LIMIT 20").bind(now()-172800).all();
+      for(const g of expired.results){
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM mms_chunks WHERE part_id=? AND EXISTS(SELECT 1 FROM outgoing_attachment_gc WHERE part_id=? AND touched_at<?) AND NOT EXISTS(SELECT 1 FROM sms_outbox o JOIN outgoing_attachment_gc g ON o.id=g.command_id AND o.device_id=g.device_id WHERE g.part_id=? AND o.state IN ('queued','claimed')) AND NOT EXISTS(SELECT 1 FROM mms_parts WHERE id=?)").bind(g.part_id,g.part_id,now()-172800,g.part_id,g.part_id),
+          env.DB.prepare("DELETE FROM outgoing_attachment_gc WHERE part_id=? AND NOT EXISTS(SELECT 1 FROM mms_chunks WHERE part_id=?)").bind(g.part_id,g.part_id)
+        ]);
+      }
       lastMaintenance=bucket;
     }
     if(!b.enabled)return json({commands:[]});
