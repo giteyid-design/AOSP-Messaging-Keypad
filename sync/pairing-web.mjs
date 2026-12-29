@@ -86,6 +86,7 @@ let selectedGroup=[],selectedFile=null;
 const unreadMessages=new Map();
 const readStates=new Map(), pendingRead=new Set();
 let readCursor=0, readBusy=false, readReady=false, readAgain=false;
+const notificationStartedAt=Date.now(), notificationMaxAge=5*60*1000;
 let notificationBaseline=false, noticeOptions={enabled:false,sound:false,preview:false}, audioContext=null;
 let cursor=0, active=null, refreshing=false, lastUpload=null, sending=false, remoteEnabled=false, pending=null;
 function decode(s){const v=s.replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(v+"=".repeat((4-v.length%4)%4)),c=>c.charCodeAt(0));}
@@ -154,8 +155,12 @@ async function refreshHistory(){
    if(result.records.length)cursor=result.records[result.records.length-1].seq;
    if(result.records.length<100){caughtUp=true;break;}
   }
+  // A new feed sequence can represent repaired or backfilled history, not a new arrival.
+  // Refresh read receipts first and notify only for genuinely recent incoming messages.
+  if(incoming.length)await syncReadStates();
   reconcileUnread();
-  if(notificationBaseline)await notifyNewMessages(incoming.filter(m=>readStates.get(m.id)!==1&&!pendingRead.has(m.id)));
+  const now=Date.now();
+  if(notificationBaseline)await notifyNewMessages(incoming.filter(m=>readStates.get(m.id)!==1&&!pendingRead.has(m.id)&&m.date>=notificationStartedAt-10000&&m.date>=now-notificationMaxAge&&m.date<=now+60000));
   else if(caughtUp)notificationBaseline=true;
   renderHistory();
   el("syncstatus").textContent=allMessages.size+" messages · "+(lastUpload?"Last upload "+new Date(lastUpload*1000).toLocaleString():"Waiting for phone sync")+cacheWarning;
@@ -446,7 +451,7 @@ async function notifyNewMessages(messages){
   for(const id of Object.keys(seen))if(now-seen[id]>86400000)delete seen[id];
   let audible=false;
   for(const {message,count} of groups.values()){
-   if(seen[message.id])continue;
+   if(seen[message.id]||readStates.get(message.id)===1||pendingRead.has(message.id)||Date.now()-message.date>notificationMaxAge)continue;
    seen[message.id]=now;audible=true;showNotice(message,count);
   }
   try{localStorage.setItem(storageKey,JSON.stringify(seen));}catch{}
