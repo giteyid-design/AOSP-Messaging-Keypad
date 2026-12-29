@@ -383,7 +383,6 @@ el("send").addEventListener("click",async()=>{
   if(!confirm("The previous send request may have been queued. Check its status before starting another. Continue?"))return;
   pending=null;
  }
- if(!pending&&!confirm("Send this SMS to "+address+" using your Sonim?"))return;
  sending=true;el("send").disabled=true;
  try{
   if(!pending){
