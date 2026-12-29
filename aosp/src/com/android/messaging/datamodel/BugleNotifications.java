@@ -1070,8 +1070,12 @@ public class BugleNotifications {
                 showCoverNotification(context, name, body, conversation)));
     }
 
-    public static String testSonimCoverDisplay(final Context context) {
-        return showCoverNotification(context, "Messaging", "This is a front display test.", null);
+    public static void clearReadCoverNotification(final Context context, final String conversation) {
+        coverHandler.post(() -> {
+            if (conversation != null && conversation.equals(coverConversation)) {
+                handleCoverKey(context, 2, 2);
+            }
+        });
     }
 
     private static void unregisterCoverCallback() {
