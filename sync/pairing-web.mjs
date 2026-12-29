@@ -62,7 +62,8 @@ async function api(path,method="GET",body,token){
  if(Date.now()<retryAt)throw new Error("Server temporarily unavailable; automatic retry paused");
  const headers={};if(token)headers.Authorization="Bearer "+token;
  if(body)headers["Content-Type"]="application/json";
- const r=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined,cache:"no-store",credentials:"omit",redirect:"error"});
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),20000);
+ let r;try{r=await fetch(path,{method,headers,body:body?JSON.stringify(body):undefined,cache:"no-store",credentials:"omit",redirect:"error",signal:controller.signal});}finally{clearTimeout(timeout);}
  if(r.status===429||r.status>=500){
   apiFailures=Math.min(apiFailures+1,6);
   retryAt=Date.now()+Math.min(900000,Math.max(30000*2**apiFailures,Number(r.headers.get("Retry-After")||0)*1000));
@@ -272,12 +273,38 @@ el("newThread").addEventListener("click",()=>{
 el("destination").addEventListener("input",renderSuggestions);
 el("refresh").addEventListener("click",()=>{refreshHistory();refreshContacts();refreshOutbox();});
 el("search").addEventListener("input",renderHistory);
-let lastContactPoll=0;
-setInterval(()=>{if(session&&ready&&!document.hidden){refreshHistory();refreshOutbox();if(Date.now()-lastContactPoll>=300000){lastContactPoll=Date.now();refreshContacts();}}},30000);
+let lastContactPoll=0,lastPoll=0;
+function pollNow(force=false){
+ if(!session||!ready||forgetting||Date.now()<retryAt)return;
+ const now=Date.now();
+ if(!force&&now-lastPoll<4500)return;
+ lastPoll=now;
+ refreshHistory();refreshOutbox();
+ if(now-lastContactPoll>=300000){lastContactPoll=now;refreshContacts();}
+}
+// Embedded browsers may report hidden even while their tab is visible.
+// Never make visibility a requirement for synchronization.
+setInterval(()=>pollNow(),10000);
+window.addEventListener("focus",()=>pollNow(true));
+window.addEventListener("pageshow",()=>pollNow(true));
+window.addEventListener("online",()=>pollNow(true));
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollNow(true);});
+let sendFollowup=null;
+function followSentMessage(){
+ if(sendFollowup!==null)clearInterval(sendFollowup);
+ let checks=0;
+ pollNow(true);
+ sendFollowup=setInterval(()=>{
+  if(!session||forgetting||++checks>24){clearInterval(sendFollowup);sendFollowup=null;return;}
+  pollNow(true);
+ },5000);
+}
 
 const encode=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+let outboxRefreshing=false;
 async function refreshOutbox(){
- if(!session||!ready||forgetting)return;
+ if(!session||!ready||forgetting||outboxRefreshing)return;
+ outboxRefreshing=true;
  try{
   const r=await api("/api/outbox","GET",null,session.token);
   remoteEnabled=r.enabled;
@@ -286,6 +313,7 @@ async function refreshOutbox(){
   const labels={queued:"Queued",claimed:"Processing",submitted:"Submitted to Android (not delivery confirmation)",failed:"Rejected before send",unknown:"Uncertain — check phone before retrying",cancelled:"Cancelled"};
   el("outbox").textContent=r.commands.slice(0,8).map(c=>new Date(c.created_at*1000).toLocaleTimeString()+" · "+(labels[c.state]||c.state)).join("\\n");
  }catch(e){remoteEnabled=false;el("send").disabled=true;el("sendstatus").textContent=e.message;}
+ finally{outboxRefreshing=false;}
 }
 el("send").addEventListener("click",async()=>{
  if(sending||!remoteEnabled||!session)return;
@@ -306,7 +334,7 @@ el("send").addEventListener("click",async()=>{
    pending={id,data:encode(combined),address,message};
   }
   await api("/api/outbox","POST",{id:pending.id,data:pending.data},session.token);
-  pending=null;el("message").value="";await refreshOutbox();
+  pending=null;el("message").value="";el("sendstatus").textContent="Queued on server · waiting for phone";followSentMessage();
  }catch(e){el("sendstatus").textContent="Request not confirmed: "+e.message+". Retry unchanged to reuse the same request ID.";}
  finally{sending=false;el("send").disabled=!remoteEnabled;}
 });
