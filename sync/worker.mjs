@@ -78,6 +78,16 @@ export default {
     const rows=await env.DB.prepare("SELECT id,state,created_at,updated_at,ciphertext FROM sms_outbox WHERE device_id=? ORDER BY created_at DESC LIMIT 8").bind(device.id).all();
     return json({commands:rows.results,online:!!presence&&presence.last_seen>now()-120,enabled:!!presence?.remote_enabled});
    }
+   if(method==="POST"&&path==="/api/outbox/chunk"){
+    if(device.kind!=="browser")return error(403,"Browser required");
+    const b=await body(request,100000);
+    if(!valid(b.id,22)||!Number.isInteger(b.idx)||b.idx<0||b.idx>15||typeof b.data!=="string"||b.data.length<40||b.data.length>87500||!/^[A-Za-z0-9_-]+$/.test(b.data))return error(400,"Invalid outgoing chunk");
+    const presence=await env.DB.prepare("SELECT remote_enabled FROM phone_presence WHERE id=1").first();
+    if(!presence?.remote_enabled)return error(409,"Desktop sending disabled");
+    const part=await hash("outgoing:"+device.id+":"+b.id);
+    await env.DB.prepare("INSERT INTO mms_chunks(part_id,idx,ciphertext) VALUES(?,?,?) ON CONFLICT(part_id,idx) DO NOTHING").bind(part,b.idx,b.data).run();
+    return json({ok:true});
+   }
    if(method==="POST"&&path==="/api/outbox"){
     if(device.kind!=="browser")return error(403,"Browser required");
     const b=await body(request,12000);
@@ -103,6 +113,15 @@ export default {
     return row?json(row):error(404,"Attachment not available");
    }
    if(device.kind!=="phone")return error(403,"Phone authorization required");
+   if(method==="GET"&&path==="/api/phone/outbox/chunk"){
+    const id=url.searchParams.get("id"),raw=url.searchParams.get("idx");
+    if(!valid(id,22)||!/^\d{1,2}$/.test(raw||"")||Number(raw)>15)return error(400,"Invalid outgoing chunk");
+    const command=await env.DB.prepare("SELECT device_id FROM sms_outbox WHERE id=? AND state='claimed'").bind(id).first();
+    if(!command)return error(404,"Command unavailable");
+    const part=await hash("outgoing:"+command.device_id+":"+id);
+    const row=await env.DB.prepare("SELECT ciphertext FROM mms_chunks WHERE part_id=? AND idx=?").bind(part,Number(raw)).first();
+    return row?json(row):error(404,"Chunk unavailable");
+   }
    if(method==="POST"&&path==="/api/mms/chunk"){
     const b=await body(request,100000);
     if(!valid(b.id)||!Number.isInteger(b.idx)||b.idx<0||b.idx>31||typeof b.data!=="string"||b.data.length<40||b.data.length>87500||!/^[A-Za-z0-9_-]+$/.test(b.data))return error(400,"Invalid attachment chunk");
