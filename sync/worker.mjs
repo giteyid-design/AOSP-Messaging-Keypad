@@ -79,7 +79,13 @@ export default {
     await env.DB.batch(b.records.map(r=>env.DB.prepare(
      "INSERT INTO message_read_state(record_id,is_read,phone_pending) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM encrypted_sms WHERE record_id=?) AND NOT EXISTS(SELECT 1 FROM message_read_state WHERE record_id=? AND (is_read=1 OR is_read=?)) ON CONFLICT(record_id) DO UPDATE SET seq=excluded.seq,is_read=excluded.is_read,phone_pending=excluded.phone_pending WHERE message_read_state.is_read=0 AND excluded.is_read=1"
     ).bind(r.id,r.read?1:0,browser?1:0,r.id,r.id,r.read?1:0)));
-    return json({ok:true});
+    const accepted=[];
+    for(let i=0;i<b.records.length;i+=50){
+      const ids=b.records.slice(i,i+50).map(r=>r.id);
+      const found=await env.DB.prepare("SELECT record_id FROM message_read_state WHERE record_id IN ("+ids.map(()=>"?").join(",")+")").bind(...ids).all();
+      accepted.push(...found.results.map(r=>r.record_id));
+    }
+    return json({ok:true,accepted});
    }
    if(method==="GET"&&path==="/api/sms"){
     const raw=url.searchParams.get("after")||"0";
