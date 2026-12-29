@@ -84,6 +84,19 @@ public class InsertNewMessageAction extends Action implements Parcelable {
         return sLastSentMessageTimestamp;
     }
 
+    private static final String KEY_REMOTE_MMS = "remote_mms";
+    private static final String KEY_REMOTE_PARTS = "remote_parts";
+    public static void insertRemoteMms(final int subId, final String recipients,
+            final String text, final ArrayList<MessagePartData> parts) {
+        final InsertNewMessageAction action = new InsertNewMessageAction();
+        action.actionParameters.putInt(KEY_SUB_ID, subId);
+        action.actionParameters.putString(KEY_RECIPIENTS, recipients);
+        action.actionParameters.putString(KEY_MESSAGE_TEXT, text);
+        action.actionParameters.putBoolean(KEY_REMOTE_MMS, true);
+        action.actionParameters.putParcelableArrayList(KEY_REMOTE_PARTS, parts);
+        action.start();
+    }
+    private InsertNewMessageAction() { super(); }
     private static final String KEY_SUB_ID = "sub_id";
     private static final String KEY_MESSAGE = "message";
     private static final String KEY_RECIPIENTS = "recipients";
@@ -183,8 +196,10 @@ public class InsertNewMessageAction extends Action implements Parcelable {
 
             // Can now clear draft from conversation (preserving attachments which are now
             // referenced by messageToSend)
-            BugleDatabaseOperations.updateDraftMessageData(db, conversationId,
+            if (!actionParameters.getBoolean(KEY_REMOTE_MMS, false)) {
+                BugleDatabaseOperations.updateDraftMessageData(db, conversationId,
                     messageToSend, BugleDatabaseOperations.UPDATE_MODE_CLEAR_DRAFT);
+            }
         }
         MessagingContentProvider.notifyConversationListChanged();
         ProcessPendingMessagesAction.scheduleProcessPendingMessagesAction(false, this);
@@ -277,6 +292,12 @@ public class InsertNewMessageAction extends Action implements Parcelable {
 
         final ParticipantData self = BugleDatabaseOperations.getOrCreateSelf(db, subId);
 
+        if (actionParameters.getBoolean(KEY_REMOTE_MMS, false)) {
+            final MessageData result = MessageData.createDraftMmsMessage(conversationId, self.getId(), messageText, null);
+            final ArrayList<MessagePartData> parts = actionParameters.getParcelableArrayList(KEY_REMOTE_PARTS);
+            if (parts != null) for (MessagePartData part : parts) result.addPart(part);
+            return result;
+        }
         if (TextUtils.isEmpty(subjectText)) {
             return MessageData.createDraftSmsMessage(conversationId, self.getId(), messageText);
         } else {
