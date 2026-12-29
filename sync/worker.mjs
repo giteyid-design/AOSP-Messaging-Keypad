@@ -65,6 +65,22 @@ export default {
    const device=await auth(request,env);
    if(!device)return error(401,"Not linked");
    if(method==="GET"&&path==="/api/session")return json({id:device.id,kind:device.kind,name:device.name,syncEnabled:true});
+   if(method==="GET"&&path==="/api/read"){
+    const raw=url.searchParams.get("after")||"0";
+    if(!/^\d{1,15}$/.test(raw))return error(400,"Invalid cursor");
+    const rows=await env.DB.prepare("SELECT seq,record_id,is_read FROM message_read_state WHERE seq>? ORDER BY seq LIMIT 200").bind(Number(raw)).all();
+    return json({records:rows.results});
+   }
+   if(method==="POST"&&path==="/api/read"){
+    const b=await body(request,20000);
+    if(!Array.isArray(b.records)||b.records.length>100||b.records.some(r=>!r||!valid(r.id)||typeof r.read!=="boolean"||(device.kind==="browser"&&!r.read)))return error(400,"Invalid read receipts");
+    if(!b.records.length)return json({ok:true});
+    const browser=device.kind==="browser";
+    await env.DB.batch(b.records.map(r=>env.DB.prepare(
+     "INSERT INTO message_read_state(record_id,is_read,phone_pending) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM encrypted_sms WHERE record_id=?) AND NOT EXISTS(SELECT 1 FROM message_read_state WHERE record_id=? AND (is_read=1 OR is_read=?)) ON CONFLICT(record_id) DO UPDATE SET seq=excluded.seq,is_read=excluded.is_read,phone_pending=excluded.phone_pending WHERE message_read_state.is_read=0 AND excluded.is_read=1"
+    ).bind(r.id,r.read?1:0,browser?1:0,r.id,r.id,r.read?1:0)));
+    return json({ok:true});
+   }
    if(method==="GET"&&path==="/api/sms"){
     const raw=url.searchParams.get("after")||"0";
     if(!/^\d{1,15}$/.test(raw))return error(400,"Invalid cursor");
@@ -113,6 +129,16 @@ export default {
     return row?json(row):error(404,"Attachment not available");
    }
    if(device.kind!=="phone")return error(403,"Phone authorization required");
+   if(method==="GET"&&path==="/api/phone/read"){
+    const rows=await env.DB.prepare("SELECT record_id FROM message_read_state WHERE phone_pending=1 ORDER BY seq LIMIT 100").all();
+    return json({records:rows.results});
+   }
+   if(method==="POST"&&path==="/api/phone/read/ack"){
+    const b=await body(request,12000);
+    if(!Array.isArray(b.ids)||b.ids.length>100||b.ids.some(id=>!valid(id)))return error(400,"Invalid acknowledgements");
+    if(b.ids.length)await env.DB.batch(b.ids.map(id=>env.DB.prepare("UPDATE message_read_state SET phone_pending=0 WHERE record_id=? AND phone_pending=1").bind(id)));
+    return json({ok:true});
+   }
    if(method==="GET"&&path==="/api/phone/outbox/chunk"){
     const id=url.searchParams.get("id"),raw=url.searchParams.get("idx");
     if(!valid(id,22)||!/^\d{1,2}$/.test(raw||"")||Number(raw)>15)return error(400,"Invalid outgoing chunk");
