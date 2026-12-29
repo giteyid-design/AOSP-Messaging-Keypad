@@ -123,6 +123,55 @@ public class SmsSyncService extends Service {
             c.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key,"AES"),new GCMParameterSpec(128,java.util.Arrays.copyOfRange(bytes,0,12)));
             c.updateAAD(("send-v1:"+id+":"+cmd.getString("device_id")).getBytes(StandardCharsets.UTF_8));
             JSONObject plain=new JSONObject(new String(c.doFinal(java.util.Arrays.copyOfRange(bytes,12,bytes.length)),StandardCharsets.UTF_8));
+            if("mms".equals(plain.optString("kind"))){
+                if(!enabled()||!client.prefs.getBoolean("remote_send",false))throw new Exception("Disabled");
+                java.util.LinkedHashSet<String> recipients=new java.util.LinkedHashSet<>();
+                JSONArray list=plain.getJSONArray("recipients");
+                if(list.length()<1||list.length()>30)throw new Exception("Invalid recipients");
+                for(int i=0;i<list.length();i++){
+                    String number=list.getString(i);
+                    if(!number.matches("[+]?[0-9]{3,20}"))throw new Exception("Invalid recipient");
+                    recipients.add(number);
+                }
+                String text=plain.optString("body","");
+                if(text.length()>1600)throw new Exception("Invalid text");
+                ArrayList<com.android.messaging.datamodel.data.MessagePartData> media=new ArrayList<>();
+                JSONObject attachment=plain.optJSONObject("attachment");
+                if(attachment!=null){
+                    int size=attachment.getInt("bytes"),chunks=attachment.getInt("chunks");
+                    String mime=attachment.getString("mime");
+                    if(size<1||size>1048576||chunks!=(size+65535)/65536||
+                      !java.util.Arrays.asList("image/jpeg","image/png","image/gif","audio/mpeg","video/mp4").contains(mime))
+                        throw new Exception("Invalid media");
+                    java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream(size);
+                    for(int i=0;i<chunks;i++){
+                        JSONObject r=SmsSyncClient.request("/api/phone/outbox/chunk?id="+id+"&idx="+i,null,token);
+                        byte[] enc=Base64.decode(r.getString("ciphertext"),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
+                        if(enc.length<29)throw new Exception("Invalid media chunk");
+                        Cipher chunk=Cipher.getInstance("AES/GCM/NoPadding");
+                        chunk.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key,"AES"),new GCMParameterSpec(128,java.util.Arrays.copyOfRange(enc,0,12)));
+                        chunk.updateAAD(("outgoing-mms-v1:"+id+":"+cmd.getString("device_id")+":"+i).getBytes(StandardCharsets.UTF_8));
+                        byte[] part=chunk.doFinal(java.util.Arrays.copyOfRange(enc,12,enc.length));
+                        if(part.length!=Math.min(65536,size-i*65536))throw new Exception("Invalid media size");
+                        out.write(part);
+                    }
+                    String ext=mime.equals("image/jpeg")?"jpg":mime.substring(mime.indexOf('/')+1);
+                    android.net.Uri uri=com.android.messaging.datamodel.MediaScratchFileProvider.buildMediaScratchSpaceUri(ext);
+                    if(uri==null)throw new Exception("Media storage unavailable");
+                    try(java.io.OutputStream file=getContentResolver().openOutputStream(uri)){
+                        if(file==null)throw new Exception("Media storage unavailable");
+                        out.writeTo(file);
+                    }
+                    media.add(com.android.messaging.datamodel.data.MessagePartData.createMediaMessagePart(mime,uri,-1,-1));
+                }
+                if(text.trim().isEmpty()&&media.isEmpty())throw new Exception("Empty MMS");
+                if(!enabled()||!client.prefs.getBoolean("remote_send",false))throw new Exception("Disabled");
+                int subId=android.telephony.SubscriptionManager.getDefaultSmsSubscriptionId();
+                if(!android.telephony.SubscriptionManager.isValidSubscriptionId(subId))throw new Exception("No default SMS SIM");
+                state="unknown";
+                com.android.messaging.datamodel.action.InsertNewMessageAction.insertRemoteMms(subId,android.text.TextUtils.join(",",recipients),text,media);
+                state="submitted";
+            }else{
             String number=plain.getString("address"),body=plain.getString("body");
             if(!number.matches("[+]?[0-9]{3,20}")||body.trim().isEmpty()||body.length()>1600)throw new Exception("Invalid SMS");
             if(!enabled()||!client.prefs.getBoolean("remote_send",false))throw new Exception("Disabled");
@@ -140,6 +189,7 @@ public class SmsSyncService extends Service {
             values.put("type",android.provider.Telephony.Sms.MESSAGE_TYPE_SENT);values.put("read",1);
             values.put("thread_id",android.provider.Telephony.Threads.getOrCreateThreadId(this,number));
             getContentResolver().insert(android.provider.Telephony.Sms.Sent.CONTENT_URI,values);
+            }
         }catch(Exception ignored){}
         SmsSyncClient.request("/api/phone/result",new JSONObject().put("id",id).put("state",state),token);
     }
