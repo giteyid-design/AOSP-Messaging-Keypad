@@ -1,7 +1,7 @@
 import { page, browserScript } from "./pairing-web.mjs";
 
 const headers = {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
-  "Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self'; img-src blob:; media-src blob:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   "X-Frame-Options":"DENY","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
 const json = (body,status=200) => Response.json(body,{status,headers});
 const error = (status,message) => json({error:message},status);
