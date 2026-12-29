@@ -86,6 +86,8 @@ public class LinkedDevicesActivity extends Activity {
             rows.add("Desktop sending: "+(prefs.getBoolean("remote_send",false)?"On":"Off"));
             rows.add("Contact sync: "+(prefs.getBoolean("contact_sync",false)?"On":"Off"));
             rows.add("Refresh contacts now");
+            rows.add("MMS sync: "+(prefs.getBoolean("mms_sync",false)?"On":"Off"));
+            rows.add("Sync MMS now");
             for(int i=0;i<devices.length();i++){
                 JSONObject d=devices.optJSONObject(i);
                 rows.add(d==null?"Computer":d.optString("name","Computer")+"  ›");
@@ -125,8 +127,10 @@ public class LinkedDevicesActivity extends Activity {
         else if(i==4)toggleSend();
         else if(i==5)toggleContacts();
         else if(i==6)refreshContacts();
+        else if(i==7)toggleMms();
+        else if(i==8)syncMmsNow();
         else{
-            JSONObject d=devices.optJSONObject(i-7);
+            JSONObject d=devices.optJSONObject(i-9);
             if(d==null)return;
             AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Unlink computer?")
                 .setMessage(d.optString("name","Computer"))
@@ -250,6 +254,22 @@ public class LinkedDevicesActivity extends Activity {
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(requestCode,permissions,grants);
         if(requestCode==9132&&grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)toggleContacts();
+    }
+    private void toggleMms(){
+        if(prefs.getBoolean("mms_sync",false)){
+            prefs.edit().putBoolean("mms_sync",false).apply();render();return;
+        }
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Sync MMS?")
+            .setMessage("Upload encrypted multimedia messages and attachments to linked computers. Up to 2 MB per attachment. This uses mobile data and limited cloud storage. Turning off stops new uploads but does not erase existing copies.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Enable",(a,b)->{
+                prefs.edit().putBoolean("mms_sync",true).apply();render();syncMmsNow();
+            }).create();
+        d.show();KeypadDialogs.confirmation(this,d);
+    }
+    private void syncMmsNow(){
+        if(!prefs.getBoolean("mms_sync",false)){toast("Enable MMS sync first");return;}
+        runTask(()->new JSONObject().put("count",new MmsSyncClient(new SmsSyncClient(this)).sync()),
+            r->toast("MMS uploaded: "+r.optInt("count")+" (up to 3 per pass)"));
     }
     private void confirmSync(){
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Sync SMS history?")
