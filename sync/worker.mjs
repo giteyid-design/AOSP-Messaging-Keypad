@@ -75,7 +75,7 @@ export default {
    if(method==="GET"&&path==="/api/outbox"){
     const presence=await env.DB.prepare("SELECT last_seen,remote_enabled FROM phone_presence WHERE id=1").first();
     if(device.kind!=="browser")return error(403,"Browser required");
-    const rows=await env.DB.prepare("SELECT id,state,created_at,updated_at FROM sms_outbox WHERE device_id=? ORDER BY created_at DESC LIMIT 8").bind(device.id).all();
+    const rows=await env.DB.prepare("SELECT id,state,created_at,updated_at,ciphertext FROM sms_outbox WHERE device_id=? ORDER BY created_at DESC LIMIT 8").bind(device.id).all();
     return json({commands:rows.results,online:!!presence&&presence.last_seen>now()-120,enabled:!!presence?.remote_enabled});
    }
    if(method==="POST"&&path==="/api/outbox"){
