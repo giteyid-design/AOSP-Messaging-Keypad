@@ -303,7 +303,7 @@ function visibleMessages(){
   // one-to-one, by recipient, exact body and the command's submission time window.
   if(["submitted","sending","sent","delivered","failed","partial","unknown"].includes(q.state)){
    const match=sent.find(m=>!matched.has(m.id)&&(q.kind==="mms"?m.kind==="mms"&&(q.recipients?.length>1?groupKey(q.recipients)===threadFor(m):normalizedNumber(m.address)===normalizedNumber(q.address)):m.kind!=="mms"&&normalizedNumber(m.address)===normalizedNumber(q.address))&&m.body===q.body&&m.date>=q.date-2000&&m.date<=(q.updated||q.date)+120000);
-   if(match){matched.add(match.id);const index=messages.findIndex(m=>m.id===match.id);if(index>=0)messages[index]={...messages[index],receipt:q.state,commandId:q.id};continue;}
+   if(match){matched.add(match.id);const index=messages.findIndex(m=>m.id===match.id);if(index>=0&&q.state!=="submitted")messages[index]={...messages[index],receipt:q.state,commandId:q.id};continue;}
   }
   messages.push({...q,thread:q.group?groupKey(q.recipients):conversationKey(q.address),outgoing:true,pending:true});
  }
@@ -544,7 +544,7 @@ function renderHistory(){
    node.append(document.createTextNode(m.body));if(m.pending&&m.attachment){const file=document.createElement("div");file.className="mmsPart";file.textContent="Attachment: "+m.attachment.name;node.append(file);}appendAttachments(node,m);
    const time=document.createElement("small");time.textContent=date.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});if(m.pending||m.receipt){
     const label=document.createElement("span");label.className="delivery";
-    label.textContent=({queued:"Queued",claimed:"Sending…",sending:"Sending…",submitted:"Submitted · awaiting confirmation",sent:"✓ Sent",delivered:"✓✓ Delivered",failed:"Failed",partial:"Partially sent · check phone",unknown:"Check phone",cancelled:"Cancelled"})[m.receipt||m.state]||"Sending…";
+    label.textContent=({queued:"Queued",claimed:"Sending…",sending:"Sending…",submitted:"Submitted · confirmation unavailable",sent:"✓ Sent",delivered:"✓✓ Delivered",failed:"Failed",partial:"Partially sent · check phone",unknown:"Check phone",cancelled:"Cancelled"})[m.receipt||m.state]||"Sending…";
     time.append(label);
    }
    node.append(time);container.append(node);
@@ -598,7 +598,7 @@ async function refreshOutbox(){
   remoteEnabled=r.enabled;
   el("send").disabled=!remoteEnabled||sending;
   el("sendstatus").textContent=(r.online?"Phone connected":"Phone not recently seen")+" · "+(r.enabled?"Desktop sending enabled":"Enable desktop sending on your phone");
-  const labels={queued:"Queued",claimed:"Processing",sending:"Sending…",submitted:"Submitted to Android (awaiting confirmation)",sent:"Sent",delivered:"Delivered",failed:"Failed",partial:"Partially sent — check phone",unknown:"Uncertain — check phone before retrying",cancelled:"Cancelled"};
+  const labels={queued:"Queued",claimed:"Processing",sending:"Sending…",submitted:"Submitted to Android (carrier confirmation unavailable)",sent:"Sent",delivered:"Delivered",failed:"Failed",partial:"Partially sent — check phone",unknown:"Uncertain — check phone before retrying",cancelled:"Cancelled"};
   el("outbox").textContent=r.commands.slice(0,8).map(c=>new Date(c.created_at*1000).toLocaleTimeString()+" · "+(labels[c.receipt||c.state]||c.state)).join("\\n");
  }catch(e){remoteEnabled=false;el("send").disabled=true;el("sendstatus").textContent=e.message;}
  finally{outboxRefreshing=false;}
