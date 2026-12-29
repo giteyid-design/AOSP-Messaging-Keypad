@@ -22,7 +22,7 @@ final class MmsSyncClient {
     private final SecureRandom rng=new SecureRandom();
     MmsSyncClient(SmsSyncClient c){
         client=c;context=c.context;
-        ledger=context.getSharedPreferences("sonim_mms_uploaded_v1",Context.MODE_PRIVATE);
+        ledger=context.getSharedPreferences("sonim_mms_uploaded_v2",Context.MODE_PRIVATE);
     }
     private static String b64(byte[] b){return Base64.encodeToString(b,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);}
     private String id(byte[] key,String value)throws Exception{
@@ -53,8 +53,12 @@ final class MmsSyncClient {
                     String local=c.getString(0),rid=id(key,"mms-id-v1:"+local);
                     if(ledger.getBoolean(rid,false))continue;
                     boolean outgoing=c.getInt(2)==2;
-                    JSONArray recipients=addresses(local,outgoing);
-                    String address=recipients.optString(0,"Unknown");
+                    String thread=c.getString(3);
+                    JSONArray destinations=addresses(local,"type IN (151,130,129)");
+                    JSONArray senders=addresses(local,"type=137");
+                    JSONArray recipients=threadRecipients(thread);
+                    if(recipients.length()==0)recipients=outgoing?destinations:senders;
+                    String address=outgoing?destinations.optString(0,recipients.optString(0,"Unknown")):senders.optString(0,"Unknown");
                     StringBuilder body=new StringBuilder();
                     if(c.getString(4)!=null&&!c.getString(4).isEmpty())body.append(c.getString(4)).append("\n");
                     JSONArray parts=new JSONArray();
@@ -91,11 +95,11 @@ final class MmsSyncClient {
                     if(body.length()>3500)body.setLength(3500);
                     if(body.length()==0&&parts.length()==0)continue;
                     JSONObject message=new JSONObject().put("kind","mms").put("address",address)
-                        .put("recipients",recipients).put("body",body.toString()).put("date",c.getLong(1)*1000L)
+                        .put("recipients",recipients).put("group",recipients.length()>1).put("body",body.toString()).put("date",c.getLong(1)*1000L)
                         .put("outgoing",outgoing).put("thread",c.getString(3)).put("attachments",parts);
                     String data=encrypt(key,"sms-v1:"+rid,message.toString().getBytes(StandardCharsets.UTF_8));
                     if(data.length()>24000)throw new IOException("MMS metadata too large");
-                    SmsSyncClient.request("/api/mms/upload",new JSONObject().put("records",new JSONArray().put(
+                    SmsSyncClient.request("/api/mms/repair",new JSONObject().put("records",new JSONArray().put(
                         new JSONObject().put("id",rid).put("data",data))),token);
                     ledger.edit().putBoolean(rid,true).commit();uploaded++;
                 }
@@ -103,17 +107,40 @@ final class MmsSyncClient {
             return uploaded;
         }
     }
-    private JSONArray addresses(String local,boolean outgoing)throws Exception{
+    private JSONArray addresses(String local,String selection)throws Exception{
         JSONArray result=new JSONArray();
         LinkedHashSet<String> values=new LinkedHashSet<>();
         try(Cursor c=context.getContentResolver().query(Uri.parse("content://mms/"+local+"/addr"),
-            new String[]{"address","type"},outgoing?"type IN (151,130,129)":"type=137",null,null)){
+            new String[]{"address","type"},selection,null,null)){
             if(c!=null)while(c.moveToNext()){
                 String a=c.getString(0);
                 if(a!=null&&!a.isEmpty()&&!a.equals("insert-address-token")&&values.size()<20)values.add(a);
             }
         }
         for(String a:values)result.put(a);return result;
+    }
+    private JSONArray threadRecipients(String thread){
+        JSONArray result=new JSONArray();
+        if(thread==null||!thread.matches("[0-9]+"))return result;
+        LinkedHashSet<String> values=new LinkedHashSet<>();
+        try(Cursor t=context.getContentResolver().query(
+                Uri.parse("content://mms-sms/conversations?simple=true"),
+                new String[]{"recipient_ids"},"_id=?",new String[]{thread},null)){
+            if(t==null||!t.moveToFirst()||t.getString(0)==null)return result;
+            for(String rid:t.getString(0).trim().split(" +")){
+                if(!rid.matches("[0-9]+")||values.size()>=50)continue;
+                try(Cursor a=context.getContentResolver().query(
+                        Uri.parse("content://mms-sms/canonical-address/"+rid),
+                        new String[]{"address"},null,null,null)){
+                    if(a!=null&&a.moveToFirst()){
+                        String value=a.getString(0);
+                        if(value!=null&&!value.isEmpty()&&!value.equals("insert-address-token"))values.add(value);
+                    }
+                }
+            }
+        }catch(RuntimeException ignored){}
+        for(String value:values)result.put(value);
+        return result;
     }
     private byte[] readPart(String pid,int max)throws IOException{
         try(InputStream in=context.getContentResolver().openInputStream(Uri.parse("content://mms/part/"+pid))){
