@@ -1,7 +1,8 @@
 import { page, browserScript } from "./pairing-web.mjs";
+import { manifest, appIcon, serviceWorker } from "./pwa.mjs";
 
 const headers = {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff",
-  "Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self'; img-src blob:; media-src blob:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' blob:; manifest-src 'self'; worker-src 'self'; media-src blob:; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   "X-Frame-Options":"DENY","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
 const json = (body,status=200) => Response.json(body,{status,headers});
 const error = (status,message) => json({error:message},status);
@@ -39,6 +40,9 @@ export default {
    }
    if(method==="GET" && path==="/") return new Response(page,{headers:{...headers,"Content-Type":"text/html; charset=utf-8"}});
    if(method==="GET" && path==="/pairing.js") return new Response(browserScript,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+   if(method==="GET" && path==="/manifest.webmanifest")return new Response(JSON.stringify(manifest),{headers:{...headers,"Content-Type":"application/manifest+json"}});
+   if(method==="GET" && path==="/sw.js")return new Response(serviceWorker,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8","Service-Worker-Allowed":"/"}});
+   if(method==="GET" && (path==="/icon-192.png"||path==="/icon-512.png"))return new Response(appIcon(path),{headers:{...headers,"Content-Type":"image/png","Cache-Control":"public, max-age=86400"}});
    if(!path.startsWith("/api/"))return error(404,"Not found");
    if(request.headers.has("Origin") && request.headers.get("Origin")!==url.origin)return error(403,"Origin denied");
    if(method==="POST" && path==="/api/enroll"){
