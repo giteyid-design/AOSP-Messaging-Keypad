@@ -97,7 +97,7 @@ export default {
    if(method==="GET"&&path==="/api/outbox"){
     const presence=await env.DB.prepare("SELECT last_seen,remote_enabled FROM phone_presence WHERE id=1").first();
     if(device.kind!=="browser")return error(403,"Browser required");
-    const rows=await env.DB.prepare("SELECT id,state,created_at,updated_at,ciphertext FROM sms_outbox WHERE device_id=? ORDER BY created_at DESC LIMIT 8").bind(device.id).all();
+    const rows=await env.DB.prepare("SELECT o.id,o.state,o.created_at,o.updated_at,o.ciphertext,r.status AS receipt FROM sms_outbox o LEFT JOIN outbox_receipts r ON r.command_id=o.id WHERE o.device_id=? ORDER BY o.created_at DESC LIMIT 8").bind(device.id).all();
     return json({commands:rows.results,online:!!presence&&presence.last_seen>now()-120,enabled:!!presence?.remote_enabled});
    }
    if(method==="POST"&&path==="/api/outbox/chunk"){
@@ -192,6 +192,7 @@ export default {
       await env.DB.batch([
         env.DB.prepare("UPDATE sms_outbox SET state='cancelled',updated_at=? WHERE state='queued' AND (created_at<? OR device_id IN (SELECT id FROM linked_devices WHERE revoked_at IS NOT NULL))").bind(now(),now()-86400),
         env.DB.prepare("UPDATE sms_outbox SET state='unknown',updated_at=? WHERE state='claimed' AND updated_at<?").bind(now(),now()-600),
+        env.DB.prepare("DELETE FROM outbox_receipts WHERE command_id IN (SELECT id FROM sms_outbox WHERE created_at<? AND state NOT IN ('queued','claimed'))").bind(now()-604800),
         env.DB.prepare("DELETE FROM sms_outbox WHERE created_at<? AND state NOT IN ('queued','claimed')").bind(now()-604800)
       ]);
       lastMaintenance=bucket;
@@ -205,6 +206,12 @@ export default {
     if(!valid(b.id,22))return error(400,"Invalid command");
     const r=await env.DB.prepare("UPDATE sms_outbox SET state='claimed',updated_at=? WHERE id=? AND state='queued' AND created_at>? AND EXISTS(SELECT 1 FROM linked_devices WHERE id=sms_outbox.device_id AND revoked_at IS NULL)").bind(now(),b.id,now()-86400).run();
     return json({claimed:!!r.meta.changes});
+   }
+   if(method==="POST"&&path==="/api/phone/receipt"){
+    const b=await body(request);
+    if(!valid(b.id,22)||!["sending","sent","delivered","failed","partial","unknown"].includes(b.status))return error(400,"Invalid receipt");
+    await env.DB.prepare("INSERT INTO outbox_receipts(command_id,status,updated_at) SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM sms_outbox WHERE id=? AND state IN ('claimed','submitted','unknown','failed')) ON CONFLICT(command_id) DO UPDATE SET status=excluded.status,updated_at=excluded.updated_at WHERE outbox_receipts.status IN ('sending','unknown') OR (outbox_receipts.status='sent' AND excluded.status='delivered')").bind(b.id,b.status,now(),b.id).run();
+    return json({ok:true});
    }
    if(method==="POST"&&path==="/api/phone/result"){
     const b=await body(request);
