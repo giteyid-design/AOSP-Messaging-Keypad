@@ -17,6 +17,10 @@ public class SmsSyncService extends Service {
     private volatile boolean stopped;
     private long lastContactCheck;
     private long lastMmsCheck;
+    private long lastReadCheck;
+    private volatile boolean providerDirty=true;
+    private long lastSmsCheck;
+    private int lastMmsUploaded=3;
     private long nextAttempt;
     private int failures;
     private PowerManager.WakeLock tickWake;
@@ -46,7 +50,7 @@ public class SmsSyncService extends Service {
         client.prefs.registerOnSharedPreferenceChangeListener(settingsChanged);
         observer=new android.database.ContentObserver(handler){
             @Override public void onChange(boolean selfChange){
-                handler.removeCallbacks(changed);handler.postDelayed(changed,1500);
+                providerDirty=true;handler.removeCallbacks(changed);handler.postDelayed(changed,1500);
             }
         };
         try{
@@ -88,22 +92,24 @@ public class SmsSyncService extends Service {
             if(token==null){stopSelf();return;}
             // Poll first, independently of history upload errors.
             boolean remote=client.prefs.getBoolean("remote_send",false);
-            JSONObject poll=SmsSyncClient.request("/api/phone/poll",new JSONObject().put("enabled",remote),token);
+            JSONObject poll=SmsSyncClient.request("/api/phone/poll",new JSONObject().put("enabled",remote).put("multiMms",true),token);
             JSONArray commands=poll.optJSONArray("commands");
             if(remote&&commands!=null)for(int i=0;i<commands.length()&&enabled()&&client.prefs.getBoolean("remote_send",false);i++) dispatch(commands.getJSONObject(i),token);
-            if(enabled())client.syncSms(true);
+            boolean dirty=providerDirty;providerDirty=false;
+            long now=SystemClock.elapsedRealtime();
+            if(enabled()&&(dirty||now-lastSmsCheck>=120000||lastSmsCheck==0)){try{client.syncSms(true);lastSmsCheck=now;}catch(Exception e){providerDirty=true;throw e;}}
             if(enabled()&&client.prefs.getBoolean("contact_sync",false)&&SystemClock.elapsedRealtime()-lastContactCheck>=300000){
                 lastContactCheck=SystemClock.elapsedRealtime();
                 client.syncContacts();
             }
-            if(enabled()&&client.prefs.getBoolean("mms_sync",false)&&SystemClock.elapsedRealtime()-lastMmsCheck>=60000){
+            if(enabled()&&client.prefs.getBoolean("mms_sync",false)&&(dirty||SystemClock.elapsedRealtime()-lastMmsCheck>=(lastMmsUploaded==0?300000:60000))){
                 lastMmsCheck=SystemClock.elapsedRealtime();
-                try{new MmsSyncClient(client).sync();}catch(Exception e){
+                try{lastMmsUploaded=new MmsSyncClient(client).sync();}catch(Exception e){
                     android.util.Log.w("SonimMmsSync","MMS sync failed: "+e.getClass().getSimpleName());
                 }
             }
-            if(enabled()){
-                try{new ReadSyncClient(client).sync();}
+            if(enabled()&&(dirty||now-lastReadCheck>=60000||lastReadCheck==0)){
+                try{new ReadSyncClient(client).sync();lastReadCheck=now;}
                 catch(Exception e){android.util.Log.w("SonimSync","Read sync failed: "+e.getClass().getSimpleName());}
             }
             if(enabled())try{RemoteSendReceipts.flush(client,token);}catch(Exception e){android.util.Log.w("SonimSync","Receipt sync failed: "+e.getClass().getSimpleName());}
@@ -141,21 +147,27 @@ public class SmsSyncService extends Service {
                 String text=plain.optString("body","");
                 if(text.length()>1600)throw new Exception("Invalid text");
                 ArrayList<com.android.messaging.datamodel.data.MessagePartData> media=new ArrayList<>();
-                JSONObject attachment=plain.optJSONObject("attachment");
-                if(attachment!=null){
+                JSONArray attachments=plain.optJSONArray("attachments");
+                if(attachments==null){attachments=new JSONArray();JSONObject single=plain.optJSONObject("attachment");if(single!=null)attachments.put(single);}
+                if(attachments.length()>5)throw new Exception("Too many attachments");
+                int offset=0,totalBytes=0;
+                for(int a=0;a<attachments.length();a++){
+                    JSONObject attachment=attachments.getJSONObject(a);
                     int size=attachment.getInt("bytes"),chunks=attachment.getInt("chunks");
                     String mime=attachment.getString("mime");
+                    totalBytes+=size;
+                    if(totalBytes>1048576||offset+chunks>20)throw new Exception("Attachment limit exceeded");
                     if(size<1||size>1048576||chunks!=(size+65535)/65536||
                       !java.util.Arrays.asList("image/jpeg","image/png","image/gif","audio/mpeg","video/mp4").contains(mime))
                         throw new Exception("Invalid media");
                     java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream(size);
                     for(int i=0;i<chunks;i++){
-                        JSONObject r=SmsSyncClient.request("/api/phone/outbox/chunk?id="+id+"&idx="+i,null,token);
+                        JSONObject r=SmsSyncClient.request("/api/phone/outbox/chunk?id="+id+"&idx="+(offset+i),null,token);
                         byte[] enc=Base64.decode(r.getString("ciphertext"),Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
                         if(enc.length<29)throw new Exception("Invalid media chunk");
                         Cipher chunk=Cipher.getInstance("AES/GCM/NoPadding");
                         chunk.init(Cipher.DECRYPT_MODE,new SecretKeySpec(key,"AES"),new GCMParameterSpec(128,java.util.Arrays.copyOfRange(enc,0,12)));
-                        chunk.updateAAD(("outgoing-mms-v1:"+id+":"+cmd.getString("device_id")+":"+i).getBytes(StandardCharsets.UTF_8));
+                        chunk.updateAAD(("outgoing-mms-v1:"+id+":"+cmd.getString("device_id")+":"+(offset+i)).getBytes(StandardCharsets.UTF_8));
                         byte[] part=chunk.doFinal(java.util.Arrays.copyOfRange(enc,12,enc.length));
                         if(part.length!=Math.min(65536,size-i*65536))throw new Exception("Invalid media size");
                         out.write(part);
@@ -168,6 +180,7 @@ public class SmsSyncService extends Service {
                         out.writeTo(file);
                     }
                     media.add(com.android.messaging.datamodel.data.MessagePartData.createMediaMessagePart(mime,uri,-1,-1));
+                    offset+=chunks;
                 }
                 if(text.trim().isEmpty()&&media.isEmpty())throw new Exception("Empty MMS");
                 if(!enabled()||!client.prefs.getBoolean("remote_send",false))throw new Exception("Disabled");
