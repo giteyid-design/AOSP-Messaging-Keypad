@@ -108,17 +108,18 @@ export default {
     const presence=await env.DB.prepare("SELECT last_seen,remote_enabled FROM phone_presence WHERE id=1").first();
     if(device.kind!=="browser")return error(403,"Browser required");
     const rows=await env.DB.prepare("SELECT o.id,o.state,o.created_at,o.updated_at,o.ciphertext,r.status AS receipt FROM sms_outbox o LEFT JOIN outbox_receipts r ON r.command_id=o.id WHERE o.device_id=? ORDER BY o.created_at DESC LIMIT 8").bind(device.id).all();
-    return json({commands:rows.results,online:!!presence&&presence.last_seen>now()-120,enabled:!!presence?.remote_enabled});
+    const capability=await env.DB.prepare("SELECT multi_mms FROM phone_capabilities WHERE id=1").first();
+    return json({multiMms:!!capability?.multi_mms,commands:rows.results,online:!!presence&&presence.last_seen>now()-120,enabled:!!presence?.remote_enabled});
    }
    if(method==="POST"&&path==="/api/outbox/chunk"){
     if(device.kind!=="browser")return error(403,"Browser required");
     const b=await body(request,100000);
-    if(!valid(b.id,22)||!Number.isInteger(b.idx)||b.idx<0||b.idx>15||typeof b.data!=="string"||b.data.length<40||b.data.length>87500||!/^[A-Za-z0-9_-]+$/.test(b.data))return error(400,"Invalid outgoing chunk");
+    if(!valid(b.id,22)||!Number.isInteger(b.idx)||b.idx<0||b.idx>19||typeof b.data!=="string"||b.data.length<40||b.data.length>87500||!/^[A-Za-z0-9_-]+$/.test(b.data))return error(400,"Invalid outgoing chunk");
     const presence=await env.DB.prepare("SELECT remote_enabled FROM phone_presence WHERE id=1").first();
     if(!presence?.remote_enabled)return error(409,"Desktop sending disabled");
     const part=await hash("outgoing:"+device.id+":"+b.id);
     const existing=await env.DB.prepare("SELECT state FROM sms_outbox WHERE id=? AND device_id=?").bind(b.id,device.id).first();
-    if(existing&&existing.state!=="queued")return error(409,"Command already processed");
+    if(existing&&existing.state!=="queued"){const saved=await env.DB.prepare("SELECT ciphertext FROM mms_chunks WHERE part_id=? AND idx=?").bind(part,b.idx).first();return saved?.ciphertext===b.data?json({ok:true}):error(409,"Command already processed");}
     await env.DB.batch([
       env.DB.prepare("INSERT INTO outgoing_attachment_gc(part_id,command_id,device_id,touched_at) VALUES(?,?,?,?) ON CONFLICT(part_id) DO UPDATE SET touched_at=excluded.touched_at").bind(part,b.id,device.id,now()),
       env.DB.prepare("INSERT INTO mms_chunks(part_id,idx,ciphertext) VALUES(?,?,?) ON CONFLICT(part_id,idx) DO NOTHING").bind(part,b.idx,b.data)
@@ -162,7 +163,7 @@ export default {
    }
    if(method==="GET"&&path==="/api/phone/outbox/chunk"){
     const id=url.searchParams.get("id"),raw=url.searchParams.get("idx");
-    if(!valid(id,22)||!/^\d{1,2}$/.test(raw||"")||Number(raw)>15)return error(400,"Invalid outgoing chunk");
+    if(!valid(id,22)||!/^\d{1,2}$/.test(raw||"")||Number(raw)>19)return error(400,"Invalid outgoing chunk");
     const command=await env.DB.prepare("SELECT device_id FROM sms_outbox WHERE id=? AND state='claimed'").bind(id).first();
     if(!command)return error(404,"Command unavailable");
     const part=await hash("outgoing:"+command.device_id+":"+id);
@@ -209,6 +210,9 @@ export default {
    if(method==="POST"&&path==="/api/phone/poll"){
     const b=await body(request);
     if(typeof b.enabled!=="boolean")return error(400,"Invalid state");
+    const capability=await env.DB.prepare("SELECT multi_mms FROM phone_capabilities WHERE id=1").first();
+    const multi=b.multiMms===true?1:0;
+    if(!capability||capability.multi_mms!==multi)await env.DB.prepare("INSERT INTO phone_capabilities(id,multi_mms) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET multi_mms=excluded.multi_mms").bind(multi).run();
     const current=await env.DB.prepare("SELECT last_seen,remote_enabled FROM phone_presence WHERE id=1").first();
     if(!current||current.remote_enabled!==(b.enabled?1:0)||current.last_seen<=now()-60){
       await env.DB.prepare("INSERT INTO phone_presence(id,last_seen,remote_enabled) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET last_seen=excluded.last_seen,remote_enabled=excluded.remote_enabled").bind(now(),b.enabled?1:0).run();
