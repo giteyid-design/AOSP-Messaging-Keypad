@@ -96,7 +96,28 @@ export default {
     const full=await env.DB.prepare("SELECT revision,ciphertext,updated_at FROM contact_snapshot WHERE id=1").first();
     return json(full||{revision:null});
    }
+   if(method==="GET"&&path==="/api/mms/part"){
+    const id=url.searchParams.get("id"), raw=url.searchParams.get("idx");
+    if(!valid(id)||!/^\d{1,2}$/.test(raw||"")||Number(raw)>31)return error(400,"Invalid attachment request");
+    const row=await env.DB.prepare("SELECT c.ciphertext FROM mms_chunks c JOIN mms_parts p ON p.id=c.part_id WHERE c.part_id=? AND c.idx=? AND c.idx<p.chunks").bind(id,Number(raw)).first();
+    return row?json(row):error(404,"Attachment not available");
+   }
    if(device.kind!=="phone")return error(403,"Phone authorization required");
+   if(method==="POST"&&path==="/api/mms/chunk"){
+    const b=await body(request,100000);
+    if(!valid(b.id)||!Number.isInteger(b.idx)||b.idx<0||b.idx>31||typeof b.data!=="string"||b.data.length<40||b.data.length>87500||!/^[A-Za-z0-9_-]+$/.test(b.data))return error(400,"Invalid attachment chunk");
+    const existing=await env.DB.prepare("SELECT 1 AS ok FROM mms_chunks WHERE part_id=? AND idx=?").bind(b.id,b.idx).first();
+    if(!existing)await env.DB.prepare("INSERT INTO mms_chunks(part_id,idx,ciphertext) VALUES(?,?,?) ON CONFLICT(part_id,idx) DO NOTHING").bind(b.id,b.idx,b.data).run();
+    return json({ok:true});
+   }
+   if(method==="POST"&&path==="/api/mms/complete"){
+    const b=await body(request);
+    if(!valid(b.id)||!Number.isInteger(b.chunks)||b.chunks<1||b.chunks>32||!Number.isInteger(b.bytes)||b.bytes<1||b.bytes>2097152||Math.ceil(b.bytes/65536)!==b.chunks)return error(400,"Invalid attachment manifest");
+    const count=await env.DB.prepare("SELECT count(*) AS n FROM mms_chunks WHERE part_id=? AND idx<?").bind(b.id,b.chunks).first();
+    if(count.n!==b.chunks)return error(409,"Missing chunks");
+    await env.DB.prepare("INSERT INTO mms_parts(id,chunks,bytes) VALUES(?,?,?) ON CONFLICT(id) DO NOTHING").bind(b.id,b.chunks,b.bytes).run();
+    return json({ok:true});
+   }
    if(method==="POST"&&path==="/api/contacts"){
     const b=await body(request,800000);
     if(!valid(b.revision)||typeof b.data!=="string"||b.data.length<40||b.data.length>750000||!/^[A-Za-z0-9_-]+$/.test(b.data))return error(400,"Invalid encrypted phonebook");
@@ -141,7 +162,7 @@ export default {
     return json({ok:true});
    }
 
-   if(method==="POST"&&path==="/api/sms/upload"){
+   if(method==="POST"&&(path==="/api/sms/upload"||path==="/api/mms/upload")){
     const b=await body(request,262144);
     if(!Array.isArray(b.records)||b.records.length>50)return error(400,"Invalid batch");
     const records=b.records;
