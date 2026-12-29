@@ -93,3 +93,10 @@ CREATE TABLE IF NOT EXISTS message_read_state (
 );
 CREATE INDEX IF NOT EXISTS message_read_pending ON message_read_state(phone_pending,seq);
 INSERT OR IGNORE INTO schema_metadata(version) VALUES(7);
+
+CREATE TABLE IF NOT EXISTS outbox_receipts (
+ command_id TEXT PRIMARY KEY,
+ status TEXT NOT NULL CHECK(status IN ('sending','sent','delivered','failed','partial','unknown')),
+ updated_at INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO schema_metadata(version) VALUES(8);
