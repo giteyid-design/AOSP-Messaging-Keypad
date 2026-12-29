@@ -103,3 +103,15 @@ CREATE TABLE IF NOT EXISTS outbox_receipts (
 INSERT OR IGNORE INTO schema_metadata(version) VALUES(8);
 
 INSERT OR IGNORE INTO schema_metadata(version) VALUES(9);
+
+-- Only track newly uploaded outgoing chunks; never infer deletion from missing manifests.
+CREATE TABLE IF NOT EXISTS outgoing_attachment_gc (
+ part_id TEXT PRIMARY KEY,
+ command_id TEXT NOT NULL,
+ device_id TEXT NOT NULL,
+ touched_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS outgoing_attachment_gc_age ON outgoing_attachment_gc(touched_at);
+CREATE TRIGGER IF NOT EXISTS mms_budget_subtract AFTER DELETE ON mms_chunks
+BEGIN UPDATE mms_budget SET used=MAX(0,used-length(OLD.ciphertext)) WHERE id=1; END;
+INSERT OR IGNORE INTO schema_metadata(version) VALUES(10);
