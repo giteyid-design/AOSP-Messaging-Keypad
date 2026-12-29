@@ -88,6 +88,9 @@ public class LinkedDevicesActivity extends Activity {
             rows.add("Refresh contacts now");
             rows.add("MMS sync: "+(prefs.getBoolean("mms_sync",false)?"On":"Off"));
             rows.add("Sync MMS now");
+            rows.add("Closed-phone sync: "+(prefs.getBoolean("closed_sync",false)?"On":"Off"));
+            android.os.PowerManager pm=getSystemService(android.os.PowerManager.class);
+            rows.add("Battery optimization: "+(pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName())?"Exempt":"Restricted"));
             for(int i=0;i<devices.length();i++){
                 JSONObject d=devices.optJSONObject(i);
                 rows.add(d==null?"Computer":d.optString("name","Computer")+"  ›");
@@ -129,8 +132,10 @@ public class LinkedDevicesActivity extends Activity {
         else if(i==6)refreshContacts();
         else if(i==7)toggleMms();
         else if(i==8)syncMmsNow();
+        else if(i==9)toggleClosedSync();
+        else if(i==10)openBatterySettings();
         else{
-            JSONObject d=devices.optJSONObject(i-9);
+            JSONObject d=devices.optJSONObject(i-11);
             if(d==null)return;
             AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Unlink computer?")
                 .setMessage(d.optString("name","Computer"))
@@ -194,6 +199,33 @@ public class LinkedDevicesActivity extends Activity {
             }).create();
         d.show();KeypadDialogs.confirmation(this,d);
         new android.os.Handler().postDelayed(()->{if(d.isShowing())d.dismiss();ticketCode=null;},Math.max(1,expiresAt-android.os.SystemClock.elapsedRealtime()));
+    }
+    private void openBatterySettings(){
+        try{startActivity(new android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));}
+        catch(RuntimeException e){toast("Battery settings unavailable on this phone");}
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(list!=null)render();
+    }
+    private void toggleClosedSync(){
+        if(prefs.getBoolean("closed_sync",false)){
+            prefs.edit().putBoolean("closed_sync",false).apply();render();return;
+        }
+        if(!prefs.getBoolean("auto_sync",false)){toast("Enable automatic sync first");return;}
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Sync while closed?")
+            .setMessage("Keep the CPU awake while automatic sync is enabled so linked computers can send and receive messages when the phone is closed. Neither screen is kept on. Battery use may increase. Turn this off if you need longer battery life.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Enable",(a,b)->{
+                prefs.edit().putBoolean("closed_sync",true).apply();
+                try{SmsSyncService.start(this);}catch(RuntimeException e){
+                    prefs.edit().putBoolean("closed_sync",false).apply();toast("Could not start sync");
+                }
+                render();
+                android.os.PowerManager pm=getSystemService(android.os.PowerManager.class);
+                if(pm!=null&&!pm.isIgnoringBatteryOptimizations(getPackageName()))
+                    toast("For reliable sleep sync, open Battery optimization and exempt Messaging");
+            }).create();
+        d.show();KeypadDialogs.confirmation(this,d);
     }
     private void toggleAuto(){
         if(prefs.getBoolean("auto_sync",false)){
