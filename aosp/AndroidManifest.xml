@@ -524,6 +524,7 @@
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar"
             android:label="Linked devices" />
+        <receiver android:name=".ui.appsettings.RemoteSendReceipts" android:exported="false" />
         <service android:name=".ui.appsettings.SmsSyncService" android:exported="false" />
         <receiver android:name=".ui.appsettings.SmsSyncService$BootReceiver" android:exported="false">
             <intent-filter>
