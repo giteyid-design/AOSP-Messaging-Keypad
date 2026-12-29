@@ -75,9 +75,10 @@ CREATE TABLE IF NOT EXISTS mms_budget (
  used INTEGER NOT NULL DEFAULT 0 CHECK(used>=0)
 );
 INSERT OR IGNORE INTO mms_budget(id,used) VALUES(1,0);
+DROP TRIGGER IF EXISTS mms_budget_guard;
 CREATE TRIGGER IF NOT EXISTS mms_budget_guard BEFORE INSERT ON mms_chunks
 WHEN NOT EXISTS(SELECT 1 FROM mms_chunks WHERE part_id=NEW.part_id AND idx=NEW.idx)
- AND (SELECT used FROM mms_budget WHERE id=1)+length(NEW.ciphertext)>134217728
+ AND (SELECT used FROM mms_budget WHERE id=1)+length(NEW.ciphertext)>268435456
 BEGIN SELECT RAISE(ABORT,'MMS storage cap reached'); END;
 CREATE TRIGGER IF NOT EXISTS mms_budget_add AFTER INSERT ON mms_chunks
 BEGIN UPDATE mms_budget SET used=used+length(NEW.ciphertext) WHERE id=1; END;
@@ -100,3 +101,5 @@ CREATE TABLE IF NOT EXISTS outbox_receipts (
  updated_at INTEGER NOT NULL
 );
 INSERT OR IGNORE INTO schema_metadata(version) VALUES(8);
+
+INSERT OR IGNORE INTO schema_metadata(version) VALUES(9);
