@@ -154,6 +154,18 @@ export default {
     const row=await env.DB.prepare("SELECT ciphertext FROM mms_chunks WHERE part_id=? AND idx=?").bind(part,Number(raw)).first();
     return row?json(row):error(404,"Chunk unavailable");
    }
+   if(method==="POST"&&path==="/api/mms/status"){
+    const b=await body(request);
+    if(!valid(b.id)||!Number.isInteger(b.bytes)||b.bytes<1||b.bytes>2097152)return error(400,"Invalid attachment");
+    const chunks=Math.ceil(b.bytes/65536);
+    const rows=await env.DB.prepare("SELECT idx FROM mms_chunks WHERE part_id=? AND idx<?").bind(b.id,chunks).all();
+    const existing=new Set(rows.results.map(r=>r.idx));
+    const missing=[];let required=0;
+    for(let i=0;i<chunks;i++)if(!existing.has(i)){missing.push(i);required+=Math.ceil((Math.min(65536,b.bytes-i*65536)+28)*4/3);}
+    const budget=await env.DB.prepare("SELECT used FROM mms_budget WHERE id=1").first();
+    const remaining=Math.max(0,134217728-budget.used);
+    return json({missing,remaining,required,blocked:required>remaining});
+   }
    if(method==="POST"&&path==="/api/mms/chunk"){
     const b=await body(request,100000);
     if(!valid(b.id)||!Number.isInteger(b.idx)||b.idx<0||b.idx>31||typeof b.data!=="string"||b.data.length<40||b.data.length>87500||!/^[A-Za-z0-9_-]+$/.test(b.data))return error(400,"Invalid attachment chunk");
