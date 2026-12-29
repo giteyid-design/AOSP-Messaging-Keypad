@@ -16,6 +16,8 @@ import org.json.*;
 final class MmsSyncClient {
     private static final Object LOCK=new Object();
     private static final int CHUNK=65536, MAX_PART=2097152;
+    private static final Map<String,Long> deferred=new HashMap<>();
+    private static final String TAG="SonimMmsSync";
     private final SmsSyncClient client;
     private final Context context;
     private final SharedPreferences ledger;
@@ -44,14 +46,20 @@ final class MmsSyncClient {
             String token=client.credential("token"),secret=client.credential("content_key");
             if(token==null||secret==null)return 0;
             byte[] key=Base64.decode(secret,Base64.URL_SAFE|Base64.NO_WRAP|Base64.NO_PADDING);
-            int uploaded=0;
+            int uploaded=0, skipped=0, blocked=0, transmitted=0, failures=0, examined=0;
+            long start=android.os.SystemClock.elapsedRealtime();
             try(Cursor c=context.getContentResolver().query(Uri.parse("content://mms"),
                     new String[]{"_id","date","msg_box","thread_id","sub","m_type"},
                     "msg_box IN (1,2) AND m_type IN (128,132)",null,"_id DESC")){
                 if(c==null)throw new IOException("MMS provider unavailable");
-                while(c.moveToNext()&&uploaded<3&&client.prefs.getBoolean("mms_sync",false)){
+                while(c.moveToNext()&&uploaded<3&&examined<12&&client.prefs.getBoolean("mms_sync",false)){
                     String local=c.getString(0),rid=id(key,"mms-id-v1:"+local);
-                    if(ledger.getBoolean(rid,false))continue;
+                    if(ledger.getBoolean(rid,false)){skipped++;continue;}
+                    Long retry=deferred.get(rid);
+                    if(retry!=null&&retry>android.os.SystemClock.elapsedRealtime()){blocked++;continue;}
+                    deferred.remove(rid);
+                    examined++;
+                    try{
                     boolean outgoing=c.getInt(2)==2;
                     String thread=c.getString(3);
                     JSONArray destinations=addresses(local,"type IN (151,130,129)");
@@ -83,10 +91,19 @@ final class MmsSyncClient {
                             String hash=b64(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
                             String aid=id(key,"mms-part-v1:"+local+":"+pid+":"+hash);
                             int chunks=(bytes.length+CHUNK-1)/CHUNK;
-                            for(int i=0;i<chunks;i++){
+                            JSONObject preflight=SmsSyncClient.request("/api/mms/status",new JSONObject().put("id",aid).put("bytes",bytes.length),token);
+                            if(preflight.optBoolean("blocked")){
+                                android.util.Log.w(TAG,"Storage blocked: local MMS "+local+" part bytes="+bytes.length+" remaining="+preflight.optLong("remaining")+" required="+preflight.optLong("required"));
+                                throw new StorageBlockedException();
+                            }
+                            JSONArray missing=preflight.getJSONArray("missing");
+                            for(int k=0;k<missing.length();k++){
+                                int i=missing.getInt(k);
+                                if(i<0||i>=chunks)throw new IOException("Invalid chunk index");
                                 byte[] piece=Arrays.copyOfRange(bytes,i*CHUNK,Math.min(bytes.length,(i+1)*CHUNK));
                                 SmsSyncClient.request("/api/mms/chunk",new JSONObject().put("id",aid).put("idx",i)
                                     .put("data",encrypt(key,"mms-part-v1:"+aid+":"+i,piece)),token);
+                                transmitted+=piece.length;
                             }
                             SmsSyncClient.request("/api/mms/complete",new JSONObject().put("id",aid).put("chunks",chunks).put("bytes",bytes.length),token);
                             parts.put(meta.put("id",aid).put("chunks",chunks).put("bytes",bytes.length));
@@ -101,12 +118,20 @@ final class MmsSyncClient {
                     if(data.length()>24000)throw new IOException("MMS metadata too large");
                     SmsSyncClient.request("/api/mms/repair",new JSONObject().put("records",new JSONArray().put(
                         new JSONObject().put("id",rid).put("data",data))),token);
-                    ledger.edit().putBoolean(rid,true).commit();uploaded++;
+                    if(!ledger.edit().putBoolean(rid,true).commit())throw new IOException("Ledger commit failed");uploaded++;
+                    }catch(StorageBlockedException e){
+                        blocked++;deferred.put(rid,android.os.SystemClock.elapsedRealtime()+3600000L);
+                    }catch(Exception e){
+                        failures++;deferred.put(rid,android.os.SystemClock.elapsedRealtime()+300000L);
+                        android.util.Log.w(TAG,"MMS "+local+" failed: "+e.getClass().getSimpleName());
+                    }
                 }
             }
+            android.util.Log.i(TAG,"Cycle: uploaded="+uploaded+" skipped="+skipped+" deferred="+blocked+" failed="+failures+" rawBytesSent="+transmitted+" elapsedMs="+(android.os.SystemClock.elapsedRealtime()-start));
             return uploaded;
         }
     }
+    private static final class StorageBlockedException extends IOException {}
     private JSONArray addresses(String local,String selection)throws Exception{
         JSONArray result=new JSONArray();
         LinkedHashSet<String> values=new LinkedHashSet<>();
