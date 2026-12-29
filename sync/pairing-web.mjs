@@ -90,6 +90,20 @@ function persistDrafts(){if(!session||!db||!persistent||forgetting)return;const 
 async function restoreDrafts(){if(!session||!persistent||!db)return;try{const owner=session.id,data=await readCache("meta","drafts:"+owner);if(!data)return;const bytes=decode(data),key=await crypto.subtle.importKey("raw",decode(session.key),"AES-GCM",false,["decrypt"]);const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:new TextEncoder().encode("drafts-v1:"+owner),tagLength:128},key,bytes.slice(12));if(!forgetting&&session?.id===owner)for(const [k,v] of JSON.parse(new TextDecoder().decode(plain)))drafts.set(k,v);}catch{}}
 function loadDraft(){const k=draftKey();if(k===draftSlot)return;draftSlot=k;const v=drafts.get(k);el("message").value=v?.body||"";if(k==="new")el("destination").value=v?.to||"";clearAttachment();}
 function switchDraft(){if(sending)return false;if(selectedFile&&!confirm("Remove the unsent attachment when switching conversations?"))return false;saveDraft();return true;}
+async function forwardMms(m,button){
+ if(sending||!session)return;
+ const parts=m.attachments||[];
+ if(!parts.length)return forwardText(m);
+ if(parts.length>(multiMms?5:1)||parts.some(p=>p.unavailable||!["image/jpeg","image/png","image/gif","audio/mpeg","video/mp4"].includes(p.mime)||!Number.isInteger(p.bytes)||p.bytes<1)||parts.reduce((sum,p)=>sum+p.bytes,0)>1048576){el("sendstatus").textContent="Cannot forward all attachments: unsupported format, unavailable file or combined size over 1 MiB. Use Forward text or download files separately.";return;}
+ if(!switchDraft())return;
+ const owner=session.id,origin=draftKey(),original=el("message").value,originalFiles=selectedFile;
+ button.disabled=true;button.textContent="Preparing…";
+ try{const files=[];for(const p of parts)files.push(new File(await fetchAttachmentBytes(p),p.name||"attachment",{type:p.mime}));
+  if(forgetting||session?.id!==owner||sending||draftKey()!==origin||el("message").value!==original||selectedFile!==originalFiles)throw new Error("Composer changed; try forwarding again");
+  if(drafts.has("new")&&origin!=="new"&&!confirm("Replace your unsent new-message draft?"))return;
+  active=null;newMessage=true;draftSlot=null;loadDraft();el("destination").value="";el("message").value=m.body;chooseAttachment(files);saveDraft();renderHistory();el("destination").focus();el("sendstatus").textContent="Forward ready. Enter recipients and press Send.";
+ }catch(e){el("sendstatus").textContent="Forward failed: "+e.message;}finally{button.disabled=false;button.textContent="Forward MMS";}
+}
 function forwardText(m){if(!switchDraft())return;active=null;newMessage=true;draftSlot=null;loadDraft();el("destination").value="";el("message").value=m.body;saveDraft();renderHistory();el("destination").focus();}
 
 const unreadMessages=new Map();
@@ -228,23 +242,29 @@ function renderSuggestions(){
 }
 const mediaUrls=new Set();
 function clearMedia(){for(const url of mediaUrls)URL.revokeObjectURL(url);mediaUrls.clear();}
+async function fetchAttachmentBytes(part){
+ if(!session||forgetting)throw new Error("Not linked");
+ const owner=session.id,token=session.token;
+ if(!/^[A-Za-z0-9_-]{43}$/.test(part.id)||!Number.isInteger(part.bytes)||part.bytes<1||part.bytes>2097152||part.chunks!==Math.ceil(part.bytes/65536))throw new Error("Invalid attachment metadata");
+ const key=await crypto.subtle.importKey("raw",decode(session.key),"AES-GCM",false,["decrypt"]);
+ const chunks=[];
+ for(let i=0;i<part.chunks;i++){
+  if(forgetting||session?.id!==owner)throw new Error("Session changed");
+  const r=await api("/api/mms/part?id="+encodeURIComponent(part.id)+"&idx="+i,"GET",null,token);
+  const bytes=decode(r.ciphertext);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:new TextEncoder().encode("mms-part-v1:"+part.id+":"+i),tagLength:128},key,bytes.slice(12));
+  if(plain.byteLength!==Math.min(65536,part.bytes-i*65536))throw new Error("Invalid chunk length");
+  chunks.push(plain);
+ }
+ if(forgetting||session?.id!==owner)throw new Error("Session changed");
+ return chunks;
+}
 async function loadAttachment(part,host,button){
  if(!session||forgetting)return;
- const owner=session.id;
  button.disabled=true;button.textContent="Loading attachment…";
  try{
-  if(!/^[A-Za-z0-9_-]{43}$/.test(part.id)||!Number.isInteger(part.bytes)||part.bytes<1||part.bytes>2097152||part.chunks!==Math.ceil(part.bytes/65536))throw new Error("Invalid attachment metadata");
-  const key=await crypto.subtle.importKey("raw",decode(session.key),"AES-GCM",false,["decrypt"]);
-  const chunks=[];let size=0;
-  for(let i=0;i<part.chunks;i++){
-   if(forgetting||session?.id!==owner||!host.isConnected)return;
-   const r=await api("/api/mms/part?id="+encodeURIComponent(part.id)+"&idx="+i,"GET",null,session.token);
-   const bytes=decode(r.ciphertext);
-   const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:new TextEncoder().encode("mms-part-v1:"+part.id+":"+i),tagLength:128},key,bytes.slice(12));
-   if(plain.byteLength!==Math.min(65536,part.bytes-i*65536))throw new Error("Invalid chunk length");
-   chunks.push(plain);size+=plain.byteLength;
-  }
-  if(size!==part.bytes||forgetting||session?.id!==owner||!host.isConnected)return;
+  const chunks=await fetchAttachmentBytes(part);
+  if(!host.isConnected)return;
   const mime=String(part.mime||"").toLowerCase();
   const allowed=["image/jpeg","image/png","image/gif","image/webp","image/bmp","audio/mpeg","audio/mp4","audio/ogg","audio/wav","audio/amr","video/mp4","video/webm","video/3gpp"];
   const safe=allowed.includes(mime)?mime:"application/octet-stream";
@@ -564,6 +584,7 @@ function renderHistory(){
    }
    node.append(time);
    const actions=document.createElement("div");actions.className="messageActions";
+   if(!m.pending&&m.attachments?.length){const forward=document.createElement("button");forward.textContent="Forward MMS";forward.onclick=()=>forwardMms(m,forward);actions.append(forward);}
    if(m.body){const forward=document.createElement("button");forward.textContent="Forward text";forward.onclick=()=>forwardText(m);actions.append(forward);}
    if((m.receipt||m.state)==="failed"&&m.kind!=="mms"&&m.body){const retry=document.createElement("button");retry.textContent="Prepare retry";retry.onclick=()=>{if(!switchDraft())return;if(!confirm("Prepare a new SMS? Verify the previous message was not sent before pressing Send."))return;el("message").value=m.body;saveDraft();el("message").focus();};actions.append(retry);}
    if(actions.childNodes.length)node.append(actions);
