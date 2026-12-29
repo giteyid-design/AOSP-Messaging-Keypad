@@ -82,3 +82,14 @@ BEGIN SELECT RAISE(ABORT,'MMS storage cap reached'); END;
 CREATE TRIGGER IF NOT EXISTS mms_budget_add AFTER INSERT ON mms_chunks
 BEGIN UPDATE mms_budget SET used=used+length(NEW.ciphertext) WHERE id=1; END;
 INSERT OR IGNORE INTO schema_metadata(version) VALUES(6);
+
+-- Read receipts use keyed message IDs, never plaintext numbers or contents.
+-- Once a message is read, a delayed unread upload cannot revert it.
+CREATE TABLE IF NOT EXISTS message_read_state (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT,
+ record_id TEXT NOT NULL UNIQUE,
+ is_read INTEGER NOT NULL CHECK(is_read IN (0,1)),
+ phone_pending INTEGER NOT NULL DEFAULT 0 CHECK(phone_pending IN (0,1))
+);
+CREATE INDEX IF NOT EXISTS message_read_pending ON message_read_state(phone_pending,seq);
+INSERT OR IGNORE INTO schema_metadata(version) VALUES(7);
