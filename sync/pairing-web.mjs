@@ -49,7 +49,7 @@ async function restoreHistory(){
 async function forgetBrowser(){
  if(forgetting)return;
  forgetting=true;ready=false;remoteEnabled=false;el("send").disabled=true;
- session=null;clearMedia();allMessages.clear();queuedMessages.clear();unreadMessages.clear();closeNotices();document.title='Sonim Messages';contacts=[];cursor=0;
+ session=null;clearMedia();allMessages.clear();queuedMessages.clear();unreadMessages.clear();readStates.clear();pendingRead.clear();closeNotices();document.title='Sonim Messages';contacts=[];cursor=0;
  el("threads").replaceChildren();el("messages").replaceChildren();el("contactsList").replaceChildren();
  el("message").value="";el("destination").value="";
  try{sessionStorage.removeItem("sonim.session.v1");sessionStorage.removeItem("sonim.pending.v1");for(const key of Object.keys(sessionStorage))if(key.startsWith("sonim.notifications."))sessionStorage.removeItem(key);for(const key of Object.keys(localStorage))if(key.startsWith("sonim.notice.dedup."))localStorage.removeItem(key);}catch{}
@@ -76,7 +76,7 @@ async function linked(name){
  el("heading").textContent="Computer linked";el("form").hidden=true;el("logout").hidden=false;
  status(name+" is authorized.");document.querySelector("main").classList.add("wide");el("history").hidden=false;
  try{await restoreHistory();}catch(e){cacheWarning=" · Local cache unavailable";cursor=0;allMessages.clear();}
- if(forgetting)return;await restoreNoticeSettings();if(forgetting)return;ready=true;refreshHistory();refreshOutbox();refreshContacts();
+ if(forgetting)return;await restoreNoticeSettings();if(forgetting)return;ready=true;await syncReadStates();refreshHistory();refreshOutbox();refreshContacts();
 }
 
 const allMessages=new Map();
@@ -84,6 +84,8 @@ const queuedMessages=new Map();
 let lastRenderedSignature="";
 let selectedGroup=[],selectedFile=null;
 const unreadMessages=new Map();
+const readStates=new Map(), pendingRead=new Set();
+let readCursor=0, readBusy=false, readReady=false, readAgain=false;
 let notificationBaseline=false, noticeOptions={enabled:false,sound:false,preview:false}, audioContext=null;
 let cursor=0, active=null, refreshing=false, lastUpload=null, sending=false, remoteEnabled=false, pending=null;
 function decode(s){const v=s.replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(v+"=".repeat((4-v.length%4)%4)),c=>c.charCodeAt(0));}
@@ -93,6 +95,41 @@ async function decrypt(record,key){
  const msg=JSON.parse(new TextDecoder().decode(plain));
  if(typeof msg.address!=="string"||typeof msg.body!=="string"||typeof msg.date!=="number")throw new Error("Invalid message");
  return {...msg,id:record.record_id};
+}
+function reconcileUnread(){
+ for(const [id,state] of readStates){
+  const m=allMessages.get(id);
+  if(state===1||pendingRead.has(id)||!m||m.outgoing){unreadMessages.delete(id);continue;}
+  if(state===0){unreadMessages.set(id,threadFor(m));}
+ }
+ updateTabTitle();
+}
+async function syncReadStates(){
+ if(!session||!ready||forgetting)return;
+ if(readBusy){readAgain=true;return;}
+ readBusy=true;
+ const owner=session.id;
+ try{
+  // Persist acknowledgements locally until the server accepts them.
+  for(let i=0;i<4&&pendingRead.size;i++){
+   const ids=[...pendingRead].slice(0,100);
+   const result=await api("/api/read","POST",{records:ids.map(id=>({id,read:true}))},session.token);
+   if(forgetting||session?.id!==owner)return;
+   for(const id of result.accepted||[]){pendingRead.delete(id);readStates.set(id,1);}
+   if(!(result.accepted||[]).length)break;
+  }
+  for(let i=0;i<30;i++){
+   const result=await api("/api/read?after="+readCursor,"GET",null,session.token);
+   if(forgetting||session?.id!==owner)return;
+   for(const row of result.records){
+    readStates.set(row.record_id,row.is_read);
+    readCursor=Math.max(readCursor,row.seq);
+   }
+   if(result.records.length<200){readReady=true;break;}
+  }
+  reconcileUnread();saveNoticeSettings();renderHistory();
+ }catch(e){/* Retry on next normal polling cycle. */}
+ finally{readBusy=false;if(readAgain){readAgain=false;if(!forgetting)setTimeout(syncReadStates,0);}}
 }
 async function refreshHistory(){
  if(!session||!ready||forgetting||refreshing)return;
@@ -117,7 +154,8 @@ async function refreshHistory(){
    if(result.records.length)cursor=result.records[result.records.length-1].seq;
    if(result.records.length<100){caughtUp=true;break;}
   }
-  if(notificationBaseline)await notifyNewMessages(incoming);
+  reconcileUnread();
+  if(notificationBaseline)await notifyNewMessages(incoming.filter(m=>readStates.get(m.id)!==1&&!pendingRead.has(m.id)));
   else if(caughtUp)notificationBaseline=true;
   renderHistory();
   el("syncstatus").textContent=allMessages.size+" messages · "+(lastUpload?"Last upload "+new Date(lastUpload*1000).toLocaleString():"Waiting for phone sync")+cacheWarning;
@@ -303,12 +341,18 @@ function updateTabTitle(){
 }
 function isReading(key){return !document.hidden&&document.hasFocus()&&!newMessage&&active===key;}
 function markThreadRead(key){
- for(const [id,thread] of unreadMessages)if(thread===key)unreadMessages.delete(id);
- saveNoticeSettings();updateTabTitle();
+ for(const [id,thread] of unreadMessages)if(thread===key){
+  if(readStates.get(id)!==1)pendingRead.add(id);
+  unreadMessages.delete(id);
+ }
+ // Include known incoming messages for this thread, including those whose flags
+ // have not arrived yet. Never mark a whole phone thread by timestamp.
+ for(const m of allMessages.values())if(!m.outgoing&&threadFor(m)===key&&readStates.get(m.id)===0)pendingRead.add(m.id);
+ saveNoticeSettings();updateTabTitle();if(pendingRead.size)syncReadStates();
 }
 function saveNoticeSettings(){
  if(!session||forgetting)return;
- const value={options:noticeOptions,unread:[...unreadMessages.entries()].slice(-2000)};
+ const value={options:noticeOptions,unread:[...unreadMessages.entries()].slice(-2000),readCursor,readStates:[...readStates.entries()],pendingRead:[...pendingRead]};
  if(db&&persistent){
   const owner=session.id;
   writeCache(["meta"],tx=>tx.objectStore("meta").put(value,"notifications:"+owner)).catch(()=>{});
@@ -330,6 +374,11 @@ async function restoreNoticeSettings(){
   if(value){
    noticeOptions={enabled:!!value.options?.enabled,sound:!!value.options?.sound,preview:!!value.options?.preview};
    for(const row of value.unread||[])if(Array.isArray(row)&&typeof row[0]==="string"&&typeof row[1]==="string")unreadMessages.set(row[0],row[1]);
+   if(Array.isArray(value.readStates)&&Number.isSafeInteger(value.readCursor)){
+    for(const [id,state] of value.readStates)if(typeof id==="string"&&(state===0||state===1))readStates.set(id,state);
+    readCursor=value.readCursor;
+   }
+   for(const id of value.pendingRead||[])if(typeof id==="string")pendingRead.add(id);
   }
  }catch{}
  renderNoticeSettings();updateTabTitle();renderHistory();
@@ -379,10 +428,11 @@ async function notifyNewMessages(messages){
  const groups=new Map();
  for(const m of messages){
   const key=threadFor(m);
-  if(isReading(key))continue;
+  if(isReading(key)){pendingRead.add(m.id);continue;}
   unreadMessages.set(m.id,key);
   const prior=groups.get(key);groups.set(key,{message:m,count:(prior?.count||0)+1});
  }
+ if(pendingRead.size){saveNoticeSettings();syncReadStates();}
  if(!groups.size)return;
  updateTabTitle();saveNoticeSettings();
  // Web Locks plus a short-lived localStorage marker suppress duplicate sounds/toasts across tabs.
@@ -419,7 +469,7 @@ el("notificationSound").addEventListener("change",()=>{
  saveNoticeSettings();
 });
 el("notificationPreview").addEventListener("change",()=>{noticeOptions.preview=el("notificationPreview").checked;saveNoticeSettings();});
-el("markAllRead").addEventListener("click",()=>{unreadMessages.clear();closeNotices();saveNoticeSettings();updateTabTitle();renderHistory();});
+el("markAllRead").addEventListener("click",()=>{for(const id of unreadMessages.keys())if(readStates.get(id)!==1)pendingRead.add(id);unreadMessages.clear();closeNotices();saveNoticeSettings();updateTabTitle();renderHistory();syncReadStates();});
 document.addEventListener("pointerdown",()=>{if(noticeOptions.sound)unlockSound();});
 document.addEventListener("keydown",()=>{if(noticeOptions.sound)unlockSound();});
 window.addEventListener("focus",()=>{if(ready&&!newMessage&&active){markThreadRead(active);renderHistory();}});
@@ -508,7 +558,7 @@ el("newThread").addEventListener("click",()=>{
  active=null;newMessage=true;el("destination").value="";el("message").value="";el("contactsList").replaceChildren();renderHistory();el("destination").focus();
 });
 el("destination").addEventListener("input",renderSuggestions);
-el("refresh").addEventListener("click",()=>{refreshHistory();refreshContacts();refreshOutbox();});
+el("refresh").addEventListener("click",()=>{refreshHistory();refreshContacts();refreshOutbox();syncReadStates();});
 el("search").addEventListener("input",renderHistory);
 let lastContactPoll=0,lastPoll=0;
 function pollNow(force=false){
@@ -516,7 +566,7 @@ function pollNow(force=false){
  const now=Date.now();
  if(!force&&now-lastPoll<4500)return;
  lastPoll=now;
- refreshHistory();refreshOutbox();
+ refreshHistory();refreshOutbox();syncReadStates();
  if(now-lastContactPoll>=300000){lastContactPoll=now;refreshContacts();}
 }
 // Embedded browsers may report hidden even while their tab is visible.
