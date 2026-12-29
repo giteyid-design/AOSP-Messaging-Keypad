@@ -102,6 +102,10 @@ public class SmsSyncService extends Service {
                     android.util.Log.w("SonimMmsSync","MMS sync failed: "+e.getClass().getSimpleName());
                 }
             }
+            if(enabled()){
+                try{new ReadSyncClient(client).sync();}
+                catch(Exception e){android.util.Log.w("SonimSync","Read sync failed: "+e.getClass().getSimpleName());}
+            }
             failures=0;nextAttempt=0;
             android.util.Log.d("SonimSync","Sync tick completed");
         }catch(Exception ignored){
