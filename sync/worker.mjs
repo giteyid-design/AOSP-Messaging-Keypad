@@ -162,7 +162,7 @@ export default {
     return json({ok:true});
    }
 
-   if(method==="POST"&&(path==="/api/sms/upload"||path==="/api/mms/upload")){
+   if(method==="POST"&&(path==="/api/sms/upload"||path==="/api/mms/upload"||path==="/api/mms/repair")){
     const b=await body(request,262144);
     if(!Array.isArray(b.records)||b.records.length>50)return error(400,"Invalid batch");
     const records=b.records;
@@ -172,7 +172,9 @@ export default {
     if((existing?.seq||0)>=1000000)return error(507,"SMS sequence safety limit reached");
     if(!records.length)return json({accepted:0});
     await env.DB.batch([
-      ...records.map(r=>env.DB.prepare("INSERT INTO encrypted_sms(record_id,ciphertext) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM encrypted_sms WHERE record_id=?) ON CONFLICT(record_id) DO NOTHING").bind(r.id,r.data,r.id)),
+      ...records.map(r=>path==="/api/mms/repair"
+        ?env.DB.prepare("INSERT INTO encrypted_sms(record_id,ciphertext) VALUES(?,?) ON CONFLICT(record_id) DO UPDATE SET seq=excluded.seq,ciphertext=excluded.ciphertext").bind(r.id,r.data)
+        :env.DB.prepare("INSERT INTO encrypted_sms(record_id,ciphertext) SELECT ?,? WHERE NOT EXISTS (SELECT 1 FROM encrypted_sms WHERE record_id=?) ON CONFLICT(record_id) DO NOTHING").bind(r.id,r.data,r.id)),
       env.DB.prepare("INSERT INTO sms_sync_state(id,last_upload) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET last_upload=excluded.last_upload").bind(now())
     ]);
     return json({accepted:records.length});
