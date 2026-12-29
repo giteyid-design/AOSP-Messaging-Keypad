@@ -16,6 +16,7 @@ public class SmsSyncService extends Service {
     private SmsSyncClient client;
     private volatile boolean stopped;
     private long lastContactCheck;
+    private long lastMmsCheck;
     private long nextAttempt;
     private int failures;
     private static final String CHANNEL="sonim_sync";
@@ -50,6 +51,12 @@ public class SmsSyncService extends Service {
             if(enabled()&&client.prefs.getBoolean("contact_sync",false)&&SystemClock.elapsedRealtime()-lastContactCheck>=300000){
                 lastContactCheck=SystemClock.elapsedRealtime();
                 client.syncContacts();
+            }
+            if(enabled()&&client.prefs.getBoolean("mms_sync",false)&&SystemClock.elapsedRealtime()-lastMmsCheck>=60000){
+                lastMmsCheck=SystemClock.elapsedRealtime();
+                try{new MmsSyncClient(client).sync();}catch(Exception e){
+                    android.util.Log.w("SonimMmsSync","MMS sync failed: "+e.getClass().getSimpleName());
+                }
             }
             failures=0;nextAttempt=0;
         }catch(Exception ignored){
