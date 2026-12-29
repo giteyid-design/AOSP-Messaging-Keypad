@@ -115,3 +115,9 @@ CREATE INDEX IF NOT EXISTS outgoing_attachment_gc_age ON outgoing_attachment_gc(
 CREATE TRIGGER IF NOT EXISTS mms_budget_subtract AFTER DELETE ON mms_chunks
 BEGIN UPDATE mms_budget SET used=MAX(0,used-length(OLD.ciphertext)) WHERE id=1; END;
 INSERT OR IGNORE INTO schema_metadata(version) VALUES(10);
+
+CREATE TABLE IF NOT EXISTS phone_capabilities (
+ id INTEGER PRIMARY KEY CHECK(id=1),
+ multi_mms INTEGER NOT NULL DEFAULT 0 CHECK(multi_mms IN (0,1))
+);
+INSERT OR IGNORE INTO schema_metadata(version) VALUES(11);
