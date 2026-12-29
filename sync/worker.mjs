@@ -163,7 +163,7 @@ export default {
     const missing=[];let required=0;
     for(let i=0;i<chunks;i++)if(!existing.has(i)){missing.push(i);required+=Math.ceil((Math.min(65536,b.bytes-i*65536)+28)*4/3);}
     const budget=await env.DB.prepare("SELECT used FROM mms_budget WHERE id=1").first();
-    const remaining=Math.max(0,134217728-budget.used);
+    const remaining=Math.max(0,268435456-budget.used);
     return json({missing,remaining,required,blocked:required>remaining});
    }
    if(method==="POST"&&path==="/api/mms/chunk"){
