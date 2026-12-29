@@ -87,12 +87,13 @@ public class InsertNewMessageAction extends Action implements Parcelable {
     private static final String KEY_REMOTE_MMS = "remote_mms";
     private static final String KEY_REMOTE_PARTS = "remote_parts";
     public static void insertRemoteMms(final int subId, final String recipients,
-            final String text, final ArrayList<MessagePartData> parts) {
+            final String text, final ArrayList<MessagePartData> parts, final String commandId) {
         final InsertNewMessageAction action = new InsertNewMessageAction();
         action.actionParameters.putInt(KEY_SUB_ID, subId);
         action.actionParameters.putString(KEY_RECIPIENTS, recipients);
         action.actionParameters.putString(KEY_MESSAGE_TEXT, text);
         action.actionParameters.putBoolean(KEY_REMOTE_MMS, true);
+        action.actionParameters.putString("remote_command_id", commandId);
         action.actionParameters.putParcelableArrayList(KEY_REMOTE_PARTS, parts);
         action.start();
     }
@@ -196,6 +197,9 @@ public class InsertNewMessageAction extends Action implements Parcelable {
 
             // Can now clear draft from conversation (preserving attachments which are now
             // referenced by messageToSend)
+            if (actionParameters.getBoolean(KEY_REMOTE_MMS, false)) {
+                com.android.messaging.ui.appsettings.RemoteSendReceipts.bindMms(Factory.get().getApplicationContext(), actionParameters.getString("remote_command_id"), messageToSend.getMessageId());
+            }
             if (!actionParameters.getBoolean(KEY_REMOTE_MMS, false)) {
                 BugleDatabaseOperations.updateDraftMessageData(db, conversationId,
                     messageToSend, BugleDatabaseOperations.UPDATE_MODE_CLEAR_DRAFT);
