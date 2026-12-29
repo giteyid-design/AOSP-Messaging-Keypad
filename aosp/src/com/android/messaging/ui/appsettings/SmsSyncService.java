@@ -106,6 +106,7 @@ public class SmsSyncService extends Service {
                 try{new ReadSyncClient(client).sync();}
                 catch(Exception e){android.util.Log.w("SonimSync","Read sync failed: "+e.getClass().getSimpleName());}
             }
+            if(enabled())try{RemoteSendReceipts.flush(client,token);}catch(Exception e){android.util.Log.w("SonimSync","Receipt sync failed: "+e.getClass().getSimpleName());}
             failures=0;nextAttempt=0;
             android.util.Log.d("SonimSync","Sync tick completed");
         }catch(Exception ignored){
@@ -173,7 +174,7 @@ public class SmsSyncService extends Service {
                 int subId=android.telephony.SubscriptionManager.getDefaultSmsSubscriptionId();
                 if(!android.telephony.SubscriptionManager.isValidSubscriptionId(subId))throw new Exception("No default SMS SIM");
                 state="unknown";
-                com.android.messaging.datamodel.action.InsertNewMessageAction.insertRemoteMms(subId,android.text.TextUtils.join(",",recipients),text,media);
+                com.android.messaging.datamodel.action.InsertNewMessageAction.insertRemoteMms(subId,android.text.TextUtils.join(",",recipients),text,media,id);
                 state="submitted";
             }else{
             String number=plain.getString("address"),body=plain.getString("body");
@@ -184,8 +185,11 @@ public class SmsSyncService extends Service {
             if(parts.size()>25)throw new Exception("Too many parts");
             // Mark uncertain before handing over to Android; never retry an ambiguous submission.
             state="unknown";
-            if(parts.size()==1)sms.sendTextMessage(number,null,body,null,null);
-            else sms.sendMultipartTextMessage(number,null,parts,null,null);
+            RemoteSendReceipts.beginSms(this,id,parts.size());
+            ArrayList<PendingIntent> sent=RemoteSendReceipts.callbacks(this,id,parts.size(),false);
+            ArrayList<PendingIntent> delivered=RemoteSendReceipts.callbacks(this,id,parts.size(),true);
+            if(parts.size()==1)sms.sendTextMessage(number,null,body,sent.get(0),delivered.get(0));
+            else sms.sendMultipartTextMessage(number,null,parts,sent,delivered);
             state="submitted";
             // The default SMS app is responsible for persisting messages sent via SmsManager.
             ContentValues values=new ContentValues();
