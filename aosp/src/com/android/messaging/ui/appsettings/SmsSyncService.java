@@ -19,6 +19,14 @@ public class SmsSyncService extends Service {
     private long lastMmsCheck;
     private long nextAttempt;
     private int failures;
+    private PowerManager.WakeLock tickWake;
+    private PowerManager.WakeLock closedWake;
+    private android.database.ContentObserver observer;
+    private final Handler handler=new Handler(Looper.getMainLooper());
+    private final Runnable changed=()->requestTick();
+    private final SharedPreferences.OnSharedPreferenceChangeListener settingsChanged=(prefs,key)->{
+        if("auto_sync".equals(key)||"closed_sync".equals(key))handler.post(()->updateWakePolicy());
+    };
     private static final String CHANNEL="sonim_sync";
     public static void start(Context c){c.startForegroundService(new Intent(c,SmsSyncService.class));}
     @Override public void onCreate(){
@@ -30,15 +38,51 @@ public class SmsSyncService extends Service {
         startForeground(9130,new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_notify_sync)
             .setContentTitle("Messaging sync enabled").setContentText("Linked computers · SMS").setContentIntent(open).setOngoing(true).build());
         executor=Executors.newSingleThreadScheduledExecutor();
+        PowerManager pm=getSystemService(PowerManager.class);
+        tickWake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Messaging:SyncTick");
+        tickWake.setReferenceCounted(false);
+        closedWake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Messaging:ClosedSync");
+        closedWake.setReferenceCounted(false);
+        client.prefs.registerOnSharedPreferenceChangeListener(settingsChanged);
+        observer=new android.database.ContentObserver(handler){
+            @Override public void onChange(boolean selfChange){
+                handler.removeCallbacks(changed);handler.postDelayed(changed,1500);
+            }
+        };
+        try{
+            getContentResolver().registerContentObserver(android.provider.Telephony.Sms.CONTENT_URI,true,observer);
+            getContentResolver().registerContentObserver(android.net.Uri.parse("content://mms"),true,observer);
+        }catch(RuntimeException e){android.util.Log.w("SonimSync","Observer unavailable",e);}
+        updateWakePolicy();
         executor.scheduleWithFixedDelay(this::tick,0,30,TimeUnit.SECONDS);
     }
-    @Override public int onStartCommand(Intent i,int flags,int startId){return START_STICKY;}
+    @Override public int onStartCommand(Intent i,int flags,int startId){updateWakePolicy();requestTick();return START_STICKY;}
     @Override public IBinder onBind(Intent i){return null;}
-    @Override public void onDestroy(){stopped=true;if(executor!=null)executor.shutdownNow();super.onDestroy();}
+    private void updateWakePolicy(){
+        if(closedWake==null)return;
+        boolean keep=enabled()&&client.prefs.getBoolean("closed_sync",false);
+        if(keep&&!closedWake.isHeld()){closedWake.acquire();android.util.Log.i("SonimSync","Closed-phone CPU wake enabled");}
+        else if(!keep&&closedWake.isHeld()){closedWake.release();}
+    }
+    private final java.util.concurrent.atomic.AtomicBoolean extraPending=new java.util.concurrent.atomic.AtomicBoolean();
+    private void requestTick(){
+        if(stopped||executor==null||!extraPending.compareAndSet(false,true))return;
+        try{executor.execute(()->{try{tick();}finally{extraPending.set(false);}});}
+        catch(RejectedExecutionException e){extraPending.set(false);}
+    }
+    @Override public void onDestroy(){
+        stopped=true;handler.removeCallbacksAndMessages(null);
+        if(client!=null)client.prefs.unregisterOnSharedPreferenceChangeListener(settingsChanged);
+        if(observer!=null)try{getContentResolver().unregisterContentObserver(observer);}catch(RuntimeException ignored){}
+        if(executor!=null)executor.shutdownNow();
+        if(closedWake!=null&&closedWake.isHeld())closedWake.release();
+        super.onDestroy();
+    }
     private boolean enabled(){return !stopped&&client.prefs.getBoolean("auto_sync",false)&&client.eligible();}
     private void tick(){
         if(!enabled()){stopSelf();return;}
         if(SystemClock.elapsedRealtime()<nextAttempt)return;
+        if(tickWake!=null)tickWake.acquire(120000L);
         try{
             String token=client.credential("token");
             if(token==null){stopSelf();return;}
@@ -59,10 +103,12 @@ public class SmsSyncService extends Service {
                 }
             }
             failures=0;nextAttempt=0;
+            android.util.Log.d("SonimSync","Sync tick completed");
         }catch(Exception ignored){
+            android.util.Log.w("SonimSync","Sync tick failed: "+ignored.getClass().getSimpleName());
             failures=Math.min(failures+1,6);
             nextAttempt=SystemClock.elapsedRealtime()+Math.min(900000L,30000L*(1L<<failures));
-        }
+        }finally{if(tickWake!=null&&tickWake.isHeld())tickWake.release();}
     }
     private void dispatch(JSONObject cmd,String token)throws Exception{
         String id=cmd.getString("id");
